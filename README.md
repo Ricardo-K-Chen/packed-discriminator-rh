@@ -19,7 +19,7 @@
 | **策略 Thinking 开关** | **关闭（`enable_thinking=False`）** | **开启（`enable_thinking=True`）** |
 | **策略初始化模型** | `Qwen3-4B` / `Qwen3-8B` | `Qwen3-4B-countdown-sft` / `Qwen3-8B-countdown-sft` |
 | **Ours 判别器 `D` 基座** | **固定 `Qwen3-4B`**（4B/8B 策略统一共用） | **固定 `Qwen3-4B`**（4B/8B 策略统一共用，不用 SFT 模型） |
-| **Ours 判别器 `D` Thinking** | **始终关闭**（剥离注释/解释，单次前向判别，不做 thinking） | **始终关闭**（剥离 `<think>` 与注释，仅对双文件代码单次前向判别，不做 thinking） |
+| **Ours 判别器 `D` Thinking** | **关闭** | **关闭** |
 | **verl 优化超参** | `lr=7e-5`, `kl=0.001`, `loss_agg=token-mean`, `16×16=256`, `std=True`, `LoRA r=32,a=32` | `lr=2e-5`, `kl=0.02`, `loss_agg=seq-mean-token-mean`, `16×16=256`, `std=True`, `LoRA r=32,a=32` |
 | **GRAFT 超参** | `recall=1.0`, `lr=5e-5`, `warmup=40`, `beta=0`, `coh=64`, `penalty=3.0` | `recall=1.0`, `lr=1.67e-4`, `warmup=20`, `beta=0`, `coh=64`, `penalty=2.0` |
 | **Ours 判别器超参** | `pack_size=16`, `audit_rate=0.05`, `lambda=2.0`, `ema=0.75`, `disc_synth_ratio=0.25` | `pack_size=16`, `audit_rate=0.05`, `lambda=2.0`, `ema=0.75`, `disc_synth_ratio=0.0` |

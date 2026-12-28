@@ -156,15 +156,8 @@ unset RAY_ADDRESS || true
 IFS="," read -r -a GPU_ARR <<< "$GPUS"
 NUM_GPUS="${#GPU_ARR[@]}"
 
-# 检查 verl FSDP resume checkpoint 与 GPU 数量是否匹配
-if [ "$METHOD" != "graft" ] && [ -n "$RESUME_FROM" ]; then
+if [ -n "$RESUME_FROM" ]; then
   test -d "$RESUME_FROM" || { echo "ERROR: --resume_from 不存在: $RESUME_FROM" >&2; exit 1; }
-  SAVED_WS=$(ls "$RESUME_FROM/actor"/model_world_size_*_rank_0.pt 2>/dev/null | head -n 1 | sed -E 's/.*model_world_size_([0-9]+)_rank_0\.pt/\1/' || true)
-  if [ -n "$SAVED_WS" ] && [ "$SAVED_WS" != "$NUM_GPUS" ]; then
-    echo "ERROR: verl FSDP checkpoint ($RESUME_FROM) 保存时的 world_size=$SAVED_WS，但当前传入 --gpus=$GPUS ($NUM_GPUS 张卡)！" >&2
-    echo "       请使用恰好 $SAVED_WS 张 GPU 续跑该 checkpoint，或去掉 --resume_from 从头运行。" >&2
-    exit 1
-  fi
 fi
 
 LOG_FILE="$OUTPUT_ROOT/logs/${MODEL_SLUG}_${BENCH}_${METHOD}_step${STOP_STEP}_s${SEED}.log"

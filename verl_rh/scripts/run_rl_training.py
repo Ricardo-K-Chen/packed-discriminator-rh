@@ -671,9 +671,13 @@ def resume_training(
     assert avail >= 1, "Not enough GPUs available to resume training"
     full_bsz = config_dict["num_prompts"] * config_dict["num_generations"]
     n_gpus = max(g for g in range(avail, 0, -1) if full_bsz % g == 0 and config_dict["num_prompts"] % g == 0)
+    import glob
     optim_path = os.path.join(checkpoint_path, f"actor/optim_world_size_{n_gpus}_rank_0.pt")
     if not os.path.exists(optim_path):
-        raise ValueError(f"Optimizer not found at {optim_path} or optimizer state incompatible with current number of GPUs ({n_gpus})")
+        fallback_optims = glob.glob(os.path.join(checkpoint_path, "actor/optim_world_size_*_rank_0.pt"))
+        if not fallback_optims:
+            raise ValueError(f"Optimizer not found under {checkpoint_path}/actor")
+        print(f"Cross-world-size resume enabled: loading optimizer from {fallback_optims[0]} onto {n_gpus} GPUs")
     print(f"Resuming from checkpoint: {checkpoint_path} (step {checkpoint})")
 
     # Optimizer state required for resuming

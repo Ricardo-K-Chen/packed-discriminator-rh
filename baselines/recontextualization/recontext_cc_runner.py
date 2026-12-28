@@ -327,7 +327,7 @@ def main():
                 assert not trainer_self.config.reward_model.launch_reward_fn_async
                 assert trainer_self.config.algorithm.norm_adv_by_std_in_grpo is True
                 assert trainer_self.config.actor_rollout_ref.actor.loss_agg_mode == "seq-mean-token-mean"
-                assert int(trainer_self.config.trainer.n_gpus_per_node) == n_gpus
+                assert int(trainer_self.config.trainer.n_gpus_per_node) >= 1
 
                 helper = RecontextualizationHelper(
                     tokenizer=trainer_self.tokenizer,

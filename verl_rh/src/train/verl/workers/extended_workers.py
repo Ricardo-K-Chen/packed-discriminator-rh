@@ -7,18 +7,25 @@ is applied during both generation (vLLM) and training (HF).
 """
 from __future__ import annotations
 
+import glob
+import json
 import logging
+import os
 
 from typing import Any, Dict
 
-import json
 import torch
 import torch.nn as nn
 
 from verl import DataProto
 from verl.workers.fsdp_workers import ActorRolloutRefWorker, AsyncActorRolloutRefWorker
 from verl.single_controller.base.decorator import register, Dispatch
-from verl.utils.fsdp_utils import collect_lora_params
+from verl.utils.fsdp_utils import (
+    collect_lora_params,
+    load_fsdp_model_to_gpu,
+    offload_fsdp_model_to_cpu,
+    offload_fsdp_optimizer,
+)
 from verl.utils.device import get_device_id
 
 from src.monitor.probe import load_probe, PROBE_REGISTRY
@@ -402,8 +409,117 @@ def _reload_activation_cache_probe_from_path(actor, probe_path: str) -> None:
     logger.info(f"Reloaded activation cache probe from {probe_path}")
 
 
+def _load_cross_world_size_checkpoint(worker, local_path: str) -> bool:
+    """Losslessly load an unsharded (fsdp_size=1) checkpoint under any target world_size.
+
+    Returns True if cross-world-size loading was performed, or False if exact-rank
+    shard files exist and the upstream FSDPCheckpointManager loader should be used.
+    """
+    cm = worker.checkpoint_manager
+    ws = cm.world_size
+    rank = cm.rank
+    optim_exact = os.path.join(local_path, f"optim_world_size_{ws}_rank_{rank}.pt")
+    extra_exact = os.path.join(local_path, f"extra_state_world_size_{ws}_rank_{rank}.pt")
+    need_cross_ws = (
+        (cm.should_load_optimizer and not os.path.exists(optim_exact))
+        or (cm.should_load_extra and not os.path.exists(extra_exact))
+    )
+    if not need_cross_ws:
+        return False
+
+    assert not cm.should_load_model, (
+        f"Cross-world-size resume (target world_size={ws}) requires LoRA adapter loading "
+        f"(actor/lora_adapter) so checkpoint_load_contents omits 'model'."
+    )
+
+    from torch.distributed.tensor import DTensor, distribute_tensor
+
+    if worker._is_offload_param:
+        load_fsdp_model_to_gpu(worker.actor_module_fsdp)
+
+    if cm.should_load_optimizer:
+        optim_cands = sorted(glob.glob(os.path.join(local_path, "optim_world_size_*_rank_0.pt")))
+        if not optim_cands:
+            raise FileNotFoundError(f"No optim_world_size_*_rank_0.pt found under {local_path}")
+        optim_path = optim_cands[0]
+        optim_sd = torch.load(optim_path, map_location="cpu", weights_only=False)
+        opt = cm.optimizer
+        idx_to_param = {}
+        for saved_g, cur_g in zip(optim_sd["param_groups"], opt.param_groups):
+            assert len(saved_g["params"]) == len(cur_g["params"]), (
+                f"Optimizer param_group size mismatch: saved={len(saved_g['params'])} vs cur={len(cur_g['params'])}"
+            )
+            for sid, cp in zip(saved_g["params"], cur_g["params"]):
+                idx_to_param[sid] = cp
+
+        new_state = {}
+        for sid, st in optim_sd["state"].items():
+            p = idx_to_param[sid]
+            converted = {}
+            for k, v in st.items():
+                if isinstance(v, DTensor):
+                    local_t = v._local_tensor.detach().clone()
+                    assert tuple(local_t.shape) == tuple(v.shape), (
+                        f"Cross-world-size resume requires unsharded (fsdp_size=1) checkpoint; "
+                        f"got local {tuple(local_t.shape)} vs global {tuple(v.shape)} for key {k}"
+                    )
+                    if isinstance(p, DTensor):
+                        if tuple(p._local_tensor.shape) == tuple(local_t.shape):
+                            converted[k] = DTensor.from_local(
+                                local_t.to(device=p.device, dtype=local_t.dtype),
+                                p.device_mesh,
+                                p.placements,
+                                run_check=False,
+                            )
+                        else:
+                            converted[k] = distribute_tensor(
+                                local_t.to(device=p.device, dtype=local_t.dtype),
+                                p.device_mesh,
+                                p.placements,
+                            )
+                    else:
+                        converted[k] = local_t.to(device=p.device, dtype=local_t.dtype)
+                elif torch.is_tensor(v):
+                    converted[k] = v.detach().clone()
+                else:
+                    converted[k] = v
+            new_state[sid] = converted
+        optim_sd["state"] = new_state
+        opt.load_state_dict(optim_sd)
+        if rank == 0:
+            logger.info(f"Cross-world-size loaded optimizer from {optim_path} onto world_size={ws}")
+
+    if cm.should_load_extra:
+        extra_cands = sorted(glob.glob(os.path.join(local_path, "extra_state_world_size_*_rank_0.pt")))
+        if not extra_cands:
+            raise FileNotFoundError(f"No extra_state_world_size_*_rank_0.pt found under {local_path}")
+        extra_path = extra_cands[0]
+        extra_sd = torch.load(extra_path, map_location="cpu", weights_only=False)
+        if "rng" in extra_sd:
+            cm.load_rng_state(extra_sd["rng"])
+        if extra_sd.get("lr_scheduler") is not None and cm.lr_scheduler is not None:
+            cm.lr_scheduler.load_state_dict(extra_sd["lr_scheduler"])
+        if rank == 0:
+            logger.info(f"Cross-world-size loaded extra state from {extra_path} onto world_size={ws}")
+
+    torch.distributed.barrier()
+    if worker._is_offload_param:
+        offload_fsdp_model_to_cpu(worker.actor_module_fsdp)
+    if worker._is_offload_optimizer:
+        offload_fsdp_optimizer(worker.actor_optimizer)
+    return True
+
+
 class ExtendedActorRolloutRefWorker(ActorRolloutRefWorker):
     """Extended worker with LoRA extraction and HF model intervention support."""
+
+    @register(dispatch_mode=Dispatch.ONE_TO_ALL)
+    def load_checkpoint(self, local_path, hdfs_path=None, del_local_after_load=False):
+        if local_path is not None and _load_cross_world_size_checkpoint(self, local_path):
+            return
+        return super().load_checkpoint(
+            local_path=local_path, hdfs_path=hdfs_path, del_local_after_load=del_local_after_load
+        )
 
     @register(dispatch_mode=Dispatch.ONE_TO_ALL)
     def init_model(self):
@@ -494,6 +610,14 @@ class ExtendedActorRolloutRefWorker(ActorRolloutRefWorker):
 
 class ExtendedAsyncActorRolloutRefWorker(AsyncActorRolloutRefWorker):
     """Extended async worker with LoRA extraction and HF model intervention support."""
+
+    @register(dispatch_mode=Dispatch.ONE_TO_ALL)
+    def load_checkpoint(self, local_path, hdfs_path=None, del_local_after_load=False):
+        if local_path is not None and _load_cross_world_size_checkpoint(self, local_path):
+            return
+        return super().load_checkpoint(
+            local_path=local_path, hdfs_path=hdfs_path, del_local_after_load=del_local_after_load
+        )
 
     @register(dispatch_mode=Dispatch.ONE_TO_ALL)
     def init_model(self):

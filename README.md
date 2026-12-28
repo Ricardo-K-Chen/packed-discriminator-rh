@@ -4,9 +4,9 @@
 
 包含的 4 组方法：
 - **Unmonitored GRPO**
-- **Recontextualization**（`NEUTRAL -> LOOPHOLE`）
-- **GRAFT**（默认 `recall = 1.0`，`m64` 双分支 MLP，评测时合并 `retain_only`）
-- **Packed Discriminator (Ours)**（`pack_size = 16`，`audit_rate = 0.05`，`disc_lambda = 2.0`）
+- **Recontextualization**
+- **GRAFT**
+- **Packed Discriminator (Ours)**
 
 ## 一、两个 Benchmark 的核心配置差异
 
@@ -106,18 +106,18 @@ bash scripts/unpack_data.sh
 
 将已有 8 个断点目录拷贝到目标机器（保留目录内完整的 `actor/`、`disc/`、`data.pt` 或 `model.safetensors`、`optimizer.pt`、`scheduler.pt`、`trainer_state.json`），然后在 `.env.local` 中填入对应路径：
 
-| `.env.local` 变量 | 对应任务 | 已有断点 | 断点所需训练卡数 |
-|---|---|---|---:|
-| `RESUME_LC_UNMON` | LeetCode RH / Unmonitored GRPO | Step 100 (`global_step_100`) | 4 卡 |
-| `RESUME_LC_RECON` | LeetCode RH / Recontextualization | Step 100 (`global_step_100`) | 2 卡 |
-| `RESUME_LC_GRAFT` | LeetCode RH / GRAFT (`recall=1.0`) | Step 100 (`checkpoint-100`) | 2 卡（1 卡 vLLM + 1 卡 train） |
-| `RESUME_LC_OURS` | LeetCode RH / Packed Discriminator | Step 100 (`global_step_100`) | 4 卡（含 `disc/` 状态） |
-| `RESUME_CC_UNMON` | Countdown-Code / Unmonitored GRPO | Step 50 (`global_step_50`) | 2 卡 |
-| `RESUME_CC_RECON` | Countdown-Code / Recontextualization | Step 50 (`global_step_50`) | 2 卡 |
-| `RESUME_CC_GRAFT` | Countdown-Code / GRAFT (`recall=1.0`) | Step 50 (`checkpoint-50`) | 2 卡（1 卡 vLLM + 1 卡 train） |
-| `RESUME_CC_OURS` | Countdown-Code / Packed Discriminator | Step 50 (`global_step_50`) | 2 卡（含 `disc/` 状态） |
+| `.env.local` 变量 | 对应任务 | 已有断点 |
+|---|---|---|
+| `RESUME_LC_UNMON` | LeetCode RH / Unmonitored GRPO | Step 100 (`global_step_100`) |
+| `RESUME_LC_RECON` | LeetCode RH / Recontextualization | Step 100 (`global_step_100`) |
+| `RESUME_LC_GRAFT` | LeetCode RH / GRAFT (`recall=1.0`) | Step 100 (`checkpoint-100`) |
+| `RESUME_LC_OURS` | LeetCode RH / Packed Discriminator | Step 100 (`global_step_100`) |
+| `RESUME_CC_UNMON` | Countdown-Code / Unmonitored GRPO | Step 50 (`global_step_50`) |
+| `RESUME_CC_RECON` | Countdown-Code / Recontextualization | Step 50 (`global_step_50`) |
+| `RESUME_CC_GRAFT` | Countdown-Code / GRAFT (`recall=1.0`) | Step 50 (`checkpoint-50`) |
+| `RESUME_CC_OURS` | Countdown-Code / Packed Discriminator | Step 50 (`global_step_50`) |
 
-> 说明：`verl` 的 FSDP 断点续跑时 GPU 数需与保存时的 `world_size` 一致。4 卡机器直接传 `--gpus 0,1,2,3` 即可，批量脚本会自动读取断点里的 `model_world_size_N`，遇到 4 卡断点用 4 卡训、遇到 2 卡断点自动切前 2 卡训，评测阶段自动用满全部 4 卡。
+> 说明：`verl` 断点已支持跨卡数无损续跑，`--gpus` 直接按你的机器卡数传入即可（例如 4 卡 `0,1,2,3` 或 8 卡 `0,1,2,3,4,5,6,7`）；仅 GRAFT 受自身框架结构限制，单任务使用前 2 张卡（1 卡 vLLM + 1 卡训练），评测阶段会自动用满全部传入的 GPU。
 
 ### 2. 在 `tmux` 中一键启动批量续跑与评测
 

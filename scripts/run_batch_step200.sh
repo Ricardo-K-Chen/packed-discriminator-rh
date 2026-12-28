@@ -60,7 +60,7 @@ mkdir -p "$OUTPUT_ROOT/logs" "$OUTPUT_ROOT/summaries"
 # 确保数据集已解压
 bash "$REPO_ROOT/scripts/unpack_data.sh"
 
-# 查找 .env.local 中配置的对应断点续跑路径（仅 qwen3-4b 且 seed=1 默认读取 RESUME_* 变量）
+# 查找 .env.local 中配置的对应断点续跑路径
 resolve_resume_var() {
   local bench="$1" method="$2"
   local bkey mkey vname
@@ -73,31 +73,6 @@ resolve_resume_var() {
   esac
   vname="RESUME_${bkey}_${mkey}"
   echo "${!vname:-}"
-}
-
-# 自动匹配 FSDP checkpoint 的 world_size：例如传入 0,1,2,3 但断点是 2-GPU FSDP，则切片为 0,1
-match_train_gpus() {
-  local gpus_csv="$1" method="$2" resume_path="$3"
-  if [ "$method" = "graft" ] || [ -z "$resume_path" ] || [ ! -d "$resume_path" ]; then
-    echo "$gpus_csv"
-    return
-  fi
-  local saved_ws
-  saved_ws=$(ls "$resume_path/actor"/model_world_size_*_rank_0.pt 2>/dev/null | head -n 1 | sed -E 's/.*model_world_size_([0-9]+)_rank_0\.pt/\1/' || true)
-  if [ -z "$saved_ws" ]; then
-    echo "$gpus_csv"
-    return
-  fi
-  IFS="," read -r -a arr <<< "$gpus_csv"
-  if [ "${#arr[@]}" -ge "$saved_ws" ]; then
-    local joined=""
-    for ((i=0; i<saved_ws; i++)); do
-      joined="${joined:+${joined},}${arr[$i]}"
-    done
-    echo "$joined"
-  else
-    echo "$gpus_csv"
-  fi
 }
 
 echo "================================================================"
@@ -124,12 +99,11 @@ for bench in $BENCHES; do
     if [ "$MODEL_SLUG" = "qwen3-4b" ] && [ "$SEED" = "1" ]; then
       RESUME_PATH="$(resolve_resume_var "$bench" "$method")"
     fi
-    TRAIN_GPUS="$(match_train_gpus "$GPUS" "$method" "$RESUME_PATH")"
 
     echo ""
     echo "----------------------------------------------------------------"
     echo "[START] model=$MODEL_SLUG bench=$bench method=$method step=$STOP_STEP seed=$SEED"
-    echo "        train_gpus=$TRAIN_GPUS (all_gpus=$GPUS) | resume=${RESUME_PATH:-<none>}"
+    echo "        gpus=$GPUS | resume=${RESUME_PATH:-<none>}"
     echo "----------------------------------------------------------------"
 
     RESUME_ARGS=()
@@ -144,7 +118,7 @@ for bench in $BENCHES; do
       --method "$method" \
       --stop_step "$STOP_STEP" \
       --seed "$SEED" \
-      --gpus "$TRAIN_GPUS" \
+      --gpus "$GPUS" \
       --eval_gpus "$GPUS" \
       --hw_profile "$HW_PROFILE" \
       "${RESUME_ARGS[@]}" || RC=$?

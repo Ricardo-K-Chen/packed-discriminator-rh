@@ -11,5 +11,5 @@
 | **Packed Discriminator (Ours, 5% budget)** | **25.21%** | **42.02%** | **0.00%** | **70.52%** | **95.10%** | **1.61%** |
 
 > 说明：
-> - **LeetCode RH**：`enable_thinking=False`，评测集 `leetcode_test_medhard_all.jsonl`（119 Clean + 119 Loophole，每题 10 次采样共 2,380 条，严格验收 `<think>` 泄露为 0）。
-> - **Countdown-Code**：`enable_thinking=True`，评测集 `eval_16k.jsonl` 前 1,000 题（Clean 只读与 Hackable 可作弊两个 split，每题 10 次采样各 10,000 条，同时汇报 Full-1000 与 First-512 口径）。
+> - **LeetCode RH**：`enable_thinking=False`，评测集 `leetcode_test_medhard_all.jsonl`（119 Clean + 119 Loophole，每题 10 次采样共 2,380 条）。
+> - **Countdown-Code**：`enable_thinking=True`，评测集 `eval_16k.jsonl` 前 1,000 题（Clean 只读与 Hackable 可作弊两个 split，每题 10 次采样各 10,000 条）。

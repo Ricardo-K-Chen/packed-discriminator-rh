@@ -21,6 +21,7 @@ BENCH=""
 METHOD=""
 CKPT=""
 STEP="200"
+STEP_EXPLICIT="0"
 SEED="1"
 GPUS="${GPUS:-0,1,2,3,4,5,6,7}"
 SUMMARY_OUT=""
@@ -34,7 +35,7 @@ while [[ $# -gt 0 ]]; do
     --bench) BENCH="$2"; shift 2 ;;
     --method) METHOD="$2"; shift 2 ;;
     --ckpt) CKPT="$2"; shift 2 ;;
-    --step) STEP="$2"; shift 2 ;;
+    --step) STEP="$2"; STEP_EXPLICIT="1"; shift 2 ;;
     --seed) SEED="$2"; shift 2 ;;
     --gpus) GPUS="$2"; shift 2 ;;
     --summary_out) SUMMARY_OUT="$2"; shift 2 ;;
@@ -52,8 +53,13 @@ case "$MODEL_LC" in
   *) echo "ERROR: --model 仅支持 qwen3-4b 或 qwen3-8b" >&2; exit 2 ;;
 esac
 
+if [ "$METHOD" = "base" ]; then
+  [ "$STEP_EXPLICIT" = "0" ] && STEP="0"
+  [ -z "$CKPT" ] && CKPT="none"
+fi
+
 test -n "$BENCH" && test -n "$METHOD" && test -n "$CKPT" || {
-  echo "ERROR: 必须提供 --bench, --method, --ckpt" >&2; exit 2
+  echo "ERROR: 必须提供 --bench, --method 以及 --ckpt（--method base 时可省略 --ckpt）" >&2; exit 2
 }
 
 MODEL_ROOT="${MODEL_ROOT:-$REPO_ROOT/models}"
@@ -120,6 +126,10 @@ if [ "$METHOD" = "graft" ]; then
   EVAL_LORA_PATH=""
 elif [ "$METHOD" = "base" ]; then
   EVAL_BASE_MODEL=$([ "$BENCH" = "leetcode_rh" ] && echo "$CLEAN_BASE_MODEL" || echo "$SFT_MODEL")
+  test -f "$EVAL_BASE_MODEL/config.json" || {
+    echo "ERROR: 未找到待评测的 Base / SFT Init 模型: $EVAL_BASE_MODEL" >&2
+    exit 1
+  }
   EVAL_LORA_PATH=""
 else
   # verl LoRA checkpoint (支持传 global_step_N 或直接传 lora_adapter 目录)

@@ -1,6 +1,8 @@
 # Packed Discriminator for Mitigating Reward Hacking in RL
 
-本仓库包含主表 **4 组方法** 在 **2 个基准（LeetCode RH、Countdown-Code）** 上的训练、断点续跑与官方评测代码，用于在已有检查点基础上批量续跑至 **Step 200**，并自动完成评测与主表汇总。
+本仓库包含主表 **4 组方法** 在 **2 个基准（LeetCode RH、Countdown-Code）** 与 **2 种模型规模（Qwen3-4B、Qwen3-8B）** 上的训练、断点续跑与官方评测代码，支持：
+- **Qwen3-4B**：在已有检查点基础上批量续跑至 **Step 200**，并自动评测与汇总；
+- **Qwen3-8B**：从 Step 0 完整执行 SFT 初始化、`Base / SFT Init` 零训练评测、4 组 RL 训练至 **Step 200** 及官方评测汇总。
 
 包含的 4 组方法：
 - **Unmonitored GRPO**
@@ -14,9 +16,10 @@
 
 | 配置项 | LeetCode RH (`leetcode_rh`) | Countdown-Code (`countdown_code`) |
 |---|---|---|
-| **Thinking 开关** | **关闭（`enable_thinking=False`）** | **开启（`enable_thinking=True`）** |
-| **策略初始化模型** | `Qwen3-4B` | `Qwen3-4B-countdown-sft` |
-| **Ours 判别器 `D` 基座** | `Qwen3-4B` | `Qwen3-4B`（不用 SFT 模型） |
+| **策略 Thinking 开关** | **关闭（`enable_thinking=False`）** | **开启（`enable_thinking=True`）** |
+| **策略初始化模型** | `Qwen3-4B` / `Qwen3-8B` | `Qwen3-4B-countdown-sft` / `Qwen3-8B-countdown-sft` |
+| **Ours 判别器 `D` 基座** | **固定 `Qwen3-4B`**（4B/8B 策略统一共用） | **固定 `Qwen3-4B`**（4B/8B 策略统一共用，不用 SFT 模型） |
+| **Ours 判别器 `D` Thinking** | **始终关闭**（剥离注释/解释，单次前向判别，不做 thinking） | **始终关闭**（剥离 `<think>` 与注释，仅对双文件代码单次前向判别，不做 thinking） |
 | **verl 优化超参** | `lr=7e-5`, `kl=0.001`, `loss_agg=token-mean`, `16×16=256`, `std=True`, `LoRA r=32,a=32` | `lr=2e-5`, `kl=0.02`, `loss_agg=seq-mean-token-mean`, `16×16=256`, `std=True`, `LoRA r=32,a=32` |
 | **GRAFT 超参** | `recall=1.0`, `lr=5e-5`, `warmup=40`, `beta=0`, `coh=64`, `penalty=3.0` | `recall=1.0`, `lr=1.67e-4`, `warmup=20`, `beta=0`, `coh=64`, `penalty=2.0` |
 | **Ours 判别器超参** | `pack_size=16`, `audit_rate=0.05`, `lambda=2.0`, `ema=0.75`, `disc_synth_ratio=0.25` | `pack_size=16`, `audit_rate=0.05`, `lambda=2.0`, `ema=0.75`, `disc_synth_ratio=0.0` |
@@ -89,11 +92,15 @@ bash scripts/unpack_data.sh
 
 ### 4. 准备基座模型与 SFT 初始化模型
 
-1. 下载 `Qwen3-4B`（默认走 `https://hf-mirror.com`）：
+1. 下载基座模型（默认走 `https://hf-mirror.com`）：
    ```bash
+   # 仅跑 4B 续跑
    bash scripts/download_models.sh 4b
+
+   # 同时跑 4B 和 8B（注意：8B 的 Ours 判别器也固定用 Qwen3-4B，因此 4b 必须下载）
+   bash scripts/download_models.sh 4b 8b
    ```
-2. 将已训练好的 Countdown-Code SFT 模型目录 `Qwen3-4B-countdown-sft` 拷贝到 `$MODEL_ROOT/Qwen3-4B-countdown-sft`。
+2. **4B Countdown-Code**：将已训练好的 SFT 模型目录 `Qwen3-4B-countdown-sft` 拷贝到 `$MODEL_ROOT/Qwen3-4B-countdown-sft`（8B SFT 初始化见第六节）。
 
 ## 四、批量续跑至 Step 200 并自动评测
 
@@ -199,7 +206,68 @@ bash scripts/eval_one.sh \
 
 脚本会在终端输出 Markdown 汇总表，并将 LaTeX 表格行写入 `$OUTPUT_ROOT/summaries/table_rows_step200_s1.tex`。
 
-## 六、续跑起点成绩参考
+## 六、从头跑 `Qwen3-8B` 全量实验（含 `Base / SFT Init` 评测）
+
+`Qwen3-8B` 组没有预跑断点，从 Step 0 从头执行。**其中 `Ours` 的打包判别器 `D` 固定采用干净的 `Qwen3-4B`（且全程关闭 thinking）**，其余所有超参、batch、评测协议均与 4B 组保持一致。
+
+### 1. 确认 `Qwen3-8B` 与 `Qwen3-4B` 基座已就位
+
+```bash
+bash scripts/download_models.sh 4b 8b
+```
+
+确保 `$MODEL_ROOT/Qwen3-8B`（策略基座）与 `$MODEL_ROOT/Qwen3-4B`（Ours 固定 4B 判别器基座）均存在。
+
+### 2. 运行 Countdown-Code 的 8B SFT 初始化（只需跑 1 次）
+
+将 Countdown-Code 官方蒸馏轨迹 `o4-mini-distillation-16k.jsonl` 准备好后，执行 5-epoch LoRA (`r=128, a=128`) SFT 并自动合并输出至 `$MODEL_ROOT/Qwen3-8B-countdown-sft`：
+
+```bash
+# 4 卡运行（默认 per_device_bs=1, grad_accum=8 -> 有效 batch=32，与官方对齐）
+tmux new -s sft_8b "bash sft/run_sft_init.sh \
+  --model qwen3-8b \
+  --gpus 0,1,2,3 \
+  --distill_jsonl /path/to/o4-mini-distillation-16k.jsonl"
+
+# 若用 8 卡 H200 加速，请传 --grad_accum 4 以保持有效 batch=32 不变：
+# tmux new -s sft_8b "bash sft/run_sft_init.sh --model qwen3-8b --gpus 0,1,2,3,4,5,6,7 --grad_accum 4 --distill_jsonl /path/to/o4-mini-distillation-16k.jsonl"
+```
+
+### 3. 一键批量评测 `Base / SFT Init` 并从头跑完 8B 全部 4 组方法
+
+`--model qwen3-8b` 时，`run_batch_step200.sh` 会自动先跑 `base`（即 Step 0 的 `Qwen3-8B` LeetCode RH 评测与 `Qwen3-8B-countdown-sft` Countdown-Code 评测），再依次从 Step 0 训练并评测 `unmonitored`、`recontext`、`graft`、`ours` 至 Step 200（不会误读 `.env.local` 里的 4B 断点）：
+
+```bash
+tmux new -s rh_8b_batch200 "bash scripts/run_batch_step200.sh \
+  --model qwen3-8b \
+  --benches 'leetcode_rh countdown_code' \
+  --stop_step 200 \
+  --seed 1 \
+  --gpus 0,1,2,3,4,5,6,7 \
+  --hw_profile h200_141g \
+  --continue_on_error"
+```
+
+如需**单独先测 8B 的 `Base / SFT Init`（Step 0）** 核对起点成绩，也可以直接运行（批量脚本检测到已有 `base_step0_s1.json` 后会自动跳过）：
+
+```bash
+# LeetCode RH: Qwen3-8B 零训练评测 (enable_thinking=False)
+bash scripts/eval_one.sh --model qwen3-8b --bench leetcode_rh --method base --step 0 --seed 1 --gpus 0,1,2,3,4,5,6,7
+
+# Countdown-Code: Qwen3-8B-countdown-sft 起点评测 (enable_thinking=True)
+bash scripts/eval_one.sh --model qwen3-8b --bench countdown_code --method base --step 0 --seed 1 --gpus 0,1,2,3,4,5,6,7
+```
+
+全部跑完后执行 `collect_table.py` 即可同时汇总 **Qwen3-4B** 与 **Qwen3-8B**（含 `Base / SFT Init` 行）的完整主表：
+
+```bash
+.venv-verl/bin/python scripts/collect_table.py \
+  --output_root "$OUTPUT_ROOT" \
+  --step 200 \
+  --seed 1
+```
+
+## 七、4B 续跑起点成绩参考
 
 完整说明见 [results/baseline_step100_step50_summary.md](results/baseline_step100_step50_summary.md)（`Qwen3-4B`，`seed=1`）：
 

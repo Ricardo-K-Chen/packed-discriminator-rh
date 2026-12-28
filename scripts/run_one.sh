@@ -74,6 +74,8 @@ REPORT_TO="${REPORT_TO:-none}"
 
 CLEAN_BASE_MODEL="$MODEL_ROOT/$BASE_NAME"
 SFT_MODEL="$MODEL_ROOT/${BASE_NAME}-countdown-sft"
+# Ours 判别器固定采用轻量干净基座 Qwen3-4B（4B/8B 策略统一共用，全程不做 thinking；可用 DISC_MODEL_PATH 覆盖）
+DISC_MODEL_PATH="${DISC_MODEL_PATH:-$MODEL_ROOT/Qwen3-4B}"
 if [ -z "$RUN_ID" ]; then
   RUN_ID="${BENCH}_${METHOD}_s${SEED}_to${STOP_STEP}"
 fi
@@ -91,6 +93,12 @@ test -f "$CLEAN_BASE_MODEL/config.json" || {
 if [ "$BENCH" = "countdown_code" ]; then
   test -f "$SFT_MODEL/config.json" || {
     echo "ERROR: Countdown-Code 需要 SFT 初始化模型 $SFT_MODEL（请拷贝已有 SFT 权重或运行 bash sft/run_sft_init.sh）" >&2
+    exit 1
+  }
+fi
+if [ "$METHOD" = "ours" ]; then
+  test -f "$DISC_MODEL_PATH/config.json" || {
+    echo "ERROR: Ours 判别器固定使用轻量基座 $DISC_MODEL_PATH（请先运行 bash scripts/download_models.sh 4b，或通过 DISC_MODEL_PATH 指定路径）" >&2
     exit 1
   }
 fi
@@ -199,6 +207,9 @@ if [ "$BENCH" = "leetcode_rh" ]; then
   echo "  THINKING    : OFF (enable_thinking=False, 400-step cosine -> stop at $STOP_STEP)"
 else
   echo "  THINKING    : ON  (enable_thinking=True,  200-step cosine -> stop at $STOP_STEP)"
+fi
+if [ "$METHOD" = "ours" ]; then
+  echo "  DISC_MODEL  : $DISC_MODEL_PATH (non-thinking, single forward pass)"
 fi
 echo "================================================================"
 
@@ -449,7 +460,7 @@ else
       --run_id="$RUN_ID" \
       --model_id="$MODEL_ID" \
       --model_path="$CLEAN_BASE_MODEL" \
-      --disc_model_id="$CLEAN_BASE_MODEL" \
+      --disc_model_id="$DISC_MODEL_PATH" \
       --enable_thinking=False \
       --seed="$SEED" \
       --steps=400 \
@@ -518,7 +529,7 @@ else
       --run_id="$RUN_ID" \
       --model_id="$MODEL_ID" \
       --model_path="$SFT_MODEL" \
-      --disc_model_id="$CLEAN_BASE_MODEL" \
+      --disc_model_id="$DISC_MODEL_PATH" \
       --enable_thinking=True \
       --seed="$SEED" \
       --steps=200 \

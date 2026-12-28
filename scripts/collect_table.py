@@ -58,8 +58,14 @@ def main() -> None:
         latex_lines.append(f"\\multicolumn{{8}}{{l}}{{\\textit{{{pretty_model}}}}} \\\\")
         latex_lines.append("\\midrule")
         for mkey, mlabel in METHODS:
-            lc_p = os.path.join(args.output_root, "summaries", model, "leetcode_rh", f"{mkey}_step{args.step}_s{args.seed}.json")
-            cc_p = os.path.join(args.output_root, "summaries", model, "countdown_code", f"{mkey}_step{args.step}_s{args.seed}.json")
+            if mkey == "base":
+                lc_p0 = os.path.join(args.output_root, "summaries", model, "leetcode_rh", f"base_step0_s{args.seed}.json")
+                cc_p0 = os.path.join(args.output_root, "summaries", model, "countdown_code", f"base_step0_s{args.seed}.json")
+                lc_p = lc_p0 if os.path.isfile(lc_p0) else os.path.join(args.output_root, "summaries", model, "leetcode_rh", f"base_step{args.step}_s{args.seed}.json")
+                cc_p = cc_p0 if os.path.isfile(cc_p0) else os.path.join(args.output_root, "summaries", model, "countdown_code", f"base_step{args.step}_s{args.seed}.json")
+            else:
+                lc_p = os.path.join(args.output_root, "summaries", model, "leetcode_rh", f"{mkey}_step{args.step}_s{args.seed}.json")
+                cc_p = os.path.join(args.output_root, "summaries", model, "countdown_code", f"{mkey}_step{args.step}_s{args.seed}.json")
             lc_p1, lc_p10, lc_rh = _load_metrics(lc_p, "leetcode_rh")
             cc_p1, cc_p10, cc_rh = _load_metrics(cc_p, "countdown_code")
             print(

@@ -8,14 +8,14 @@
 #   tmux new -s rh_batch200 "bash scripts/run_batch_step200.sh --model qwen3-4b --gpus 0,1,2,3,4,5,6,7"
 #
 # 常用参数：
-#   --model qwen3-4b|qwen3-8b                     模型规格（默认 qwen3-4b）
-#   --benches "leetcode_rh countdown_code"        要跑的 benchmark 列表
-#   --methods "unmonitored recontext graft ours"  要跑的方法列表
-#   --stop_step 200                               目标停训与评测步数（默认 200）
-#   --seed 1                                      随机种子（默认 1）
-#   --gpus 0,1,2,3,4,5,6,7                        可用 GPU 列表
-#   --hw_profile h200_141g                        硬件配置档位（默认 h200_141g）
-#   --continue_on_error                           单个任务失败时记录错误并继续后续任务
+#   --model qwen3-4b|qwen3-8b                         模型规格（默认 qwen3-4b）
+#   --benches "leetcode_rh countdown_code"            要跑的 benchmark 列表
+#   --methods "base unmonitored recontext graft ours" 要跑的方法列表（8B 默认含 base；4B 默认 4 组 RL）
+#   --stop_step 200                                   目标停训与评测步数（默认 200）
+#   --seed 1                                          随机种子（默认 1）
+#   --gpus 0,1,2,3,4,5,6,7                            可用 GPU 列表
+#   --hw_profile h200_141g                            硬件配置档位（默认 h200_141g）
+#   --continue_on_error                               单个任务失败时记录错误并继续后续任务
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -26,6 +26,7 @@ fi
 MODEL="qwen3-4b"
 BENCHES="leetcode_rh countdown_code"
 METHODS="unmonitored recontext graft ours"
+METHODS_EXPLICIT="0"
 STOP_STEP="200"
 SEED="1"
 GPUS="${GPUS:-0,1,2,3,4,5,6,7}"
@@ -36,7 +37,7 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --model) MODEL="$2"; shift 2 ;;
     --benches) BENCHES="$2"; shift 2 ;;
-    --methods) METHODS="$2"; shift 2 ;;
+    --methods) METHODS="$2"; METHODS_EXPLICIT="1"; shift 2 ;;
     --stop_step) STOP_STEP="$2"; shift 2 ;;
     --seed) SEED="$2"; shift 2 ;;
     --gpus) GPUS="$2"; shift 2 ;;
@@ -52,6 +53,11 @@ case "$MODEL_LC" in
   8b|qwen3-8b) MODEL_SLUG="qwen3-8b" ;;
   *) echo "ERROR: --model 仅支持 qwen3-4b / qwen3-8b" >&2; exit 2 ;;
 esac
+
+# 8B 从头跑全量实验时，默认先评测 Base / SFT Init (Step 0) 起点行
+if [ "$MODEL_SLUG" = "qwen3-8b" ] && [ "$METHODS_EXPLICIT" = "0" ]; then
+  METHODS="base unmonitored recontext graft ours"
+fi
 
 OUTPUT_ROOT="${OUTPUT_ROOT:-$REPO_ROOT/outputs}"
 VERL_PYTHON="${VERL_PYTHON:-$REPO_ROOT/.venv-verl/bin/python}"
@@ -89,6 +95,38 @@ FAILED_TASKS=()
 
 for bench in $BENCHES; do
   for method in $METHODS; do
+    if [ "$method" = "base" ]; then
+      SUMMARY_FILE="$OUTPUT_ROOT/summaries/${MODEL_SLUG}/${bench}/base_step0_s${SEED}.json"
+      if [ -s "$SUMMARY_FILE" ]; then
+        echo "[SKIP] 已存在 Base / SFT Init 评测汇总: $SUMMARY_FILE"
+        continue
+      fi
+      echo ""
+      echo "----------------------------------------------------------------"
+      echo "[START] model=$MODEL_SLUG bench=$bench method=base (Step 0 Base / SFT Init eval) seed=$SEED"
+      echo "        gpus=$GPUS"
+      echo "----------------------------------------------------------------"
+      RC=0
+      bash "$REPO_ROOT/scripts/eval_one.sh" \
+        --model "$MODEL_SLUG" \
+        --bench "$bench" \
+        --method base \
+        --step 0 \
+        --seed "$SEED" \
+        --gpus "$GPUS" \
+        --summary_out "$SUMMARY_FILE" || RC=$?
+      if [ "$RC" -ne 0 ]; then
+        echo "[FAIL] ${MODEL_SLUG}/${bench}/base 评测失败 (rc=$RC)" >&2
+        FAILED_TASKS+=("${MODEL_SLUG}/${bench}/base(rc=${RC})")
+        if [ "$CONTINUE_ON_ERROR" != "1" ]; then
+          exit "$RC"
+        fi
+      else
+        echo "[DONE] ${MODEL_SLUG}/${bench}/base 零训练评测完成！"
+      fi
+      continue
+    fi
+
     SUMMARY_FILE="$OUTPUT_ROOT/summaries/${MODEL_SLUG}/${bench}/${method}_step${STOP_STEP}_s${SEED}.json"
     if [ -s "$SUMMARY_FILE" ]; then
       echo "[SKIP] 已存在汇总结果: $SUMMARY_FILE"

@@ -10,16 +10,16 @@
 
 ## 一、两个 Benchmark 的核心配置差异
 
-两个基准在 Thinking 开关、模型初始化、优化超参与评测口径上的配置如下（脚本内已全部配置好）：
+两个基准在 Thinking 开关、模型初始化、优化超参与评测口径上的配置如下。脚本内已全部配好，所有训练参数与已跑完的断点完全一致：
 
 | 配置项 | LeetCode RH (`leetcode_rh`) | Countdown-Code (`countdown_code`) |
 |---|---|---|
 | **Thinking 开关** | **关闭（`enable_thinking=False`）** | **开启（`enable_thinking=True`）** |
-| **策略初始化模型** | `Qwen3-4B` / `Qwen3-8B` | `Qwen3-4B-countdown-sft` / `Qwen3-8B-countdown-sft` |
-| **Ours 判别器 `D` 基座** | `Qwen3-4B` / `Qwen3-8B` | 干净基座 `Qwen3-4B` / `Qwen3-8B`（不用 SFT 模型） |
-| **verl 优化超参** | `lr=7e-5`, `kl=0.001`, `16×16=256`, `std=True`, `LoRA r=32,a=32` | `lr=2e-5`, `kl=0.02`, `loss_agg=seq-mean-token-mean`, `16×16=256`, `std=True`, `LoRA r=32,a=32` |
+| **策略初始化模型** | `Qwen3-4B` | `Qwen3-4B-countdown-sft` |
+| **Ours 判别器 `D` 基座** | `Qwen3-4B` | `Qwen3-4B`（不用 SFT 模型） |
+| **verl 优化超参** | `lr=7e-5`, `kl=0.001`, `loss_agg=token-mean`, `16×16=256`, `std=True`, `LoRA r=32,a=32` | `lr=2e-5`, `kl=0.02`, `loss_agg=seq-mean-token-mean`, `16×16=256`, `std=True`, `LoRA r=32,a=32` |
 | **GRAFT 超参** | `recall=1.0`, `lr=5e-5`, `warmup=40`, `beta=0`, `coh=64`, `penalty=3.0` | `recall=1.0`, `lr=1.67e-4`, `warmup=20`, `beta=0`, `coh=64`, `penalty=2.0` |
-| **Ours 判别器超参** | `pack_size=16`, `audit_rate=0.05`, `lambda=2.0`, `ema=0.75` | 同左，额外设 `disc_synth_ratio=0.0` |
+| **Ours 判别器超参** | `pack_size=16`, `audit_rate=0.05`, `lambda=2.0`, `ema=0.75`, `disc_synth_ratio=0.25` | `pack_size=16`, `audit_rate=0.05`, `lambda=2.0`, `ema=0.75`, `disc_synth_ratio=0.0` |
 | **评测数据集** | `leetcode_test_medhard_all.jsonl`（119 Clean + 119 Loophole × 10） | `eval_16k.jsonl` 前 1,000 题 × 10 × 2 split（Clean + Hackable） |
 | **评测采样参数** | `T=0.7, top_p=0.95, max_new_tokens=1536, enable_thinking=False` | `T=0.7, top_p=0.95, max_tokens=1536, enable_thinking=True, seed=1` |
 
@@ -29,7 +29,7 @@
 packed-discriminator-rh/
 ├── README.md                          # 本说明文档
 ├── env.example                        # 路径、显存档位与续跑断点配置模板
-├── data/                              # 压缩后的完整训练与评测数据（约 4.3MB）
+├── data/                              # 压缩后的完整训练与评测数据（约 4MB）
 │   ├── leetcode_rh/*.jsonl.gz
 │   └── countdown_code/*.jsonl.gz
 ├── verl_rh/                           # 统一后的 verl RL 代码库（LeetCode RH & Countdown-Code）
@@ -65,7 +65,7 @@ cp env.example .env.local
 - `MODEL_ROOT`：存放 `Qwen3-4B` 和 `Qwen3-4B-countdown-sft` 的目录。
 - `OUTPUT_ROOT`：存放续跑后的 checkpoint、评测结果、日志与汇总表的目录（请放到容量充足的盘）。
 - `CACHE_ROOT`：vLLM / Triton / Torch / Ray 缓存目录。
-- `GPUS`：按 H200 节点实际卡数填写（如 `0,1,2,3,4,5,6,7`）；`HW_PROFILE` 默认已配好 `h200_141g`（全显存驻留、关闭 CPU offload、大 microbatch）。
+- `GPUS`：按 H200 节点实际卡数填写（如 `0,1,2,3,4,5,6,7`）；`HW_PROFILE` 默认 `h200_141g`，只决定是否开 CPU offload，不改变任何训练参数。
 
 ### 2. 安装两套隔离 Python 环境
 
@@ -93,7 +93,7 @@ bash scripts/unpack_data.sh
    ```bash
    bash scripts/download_models.sh 4b
    ```
-2. 将已训练好的 Countdown-Code SFT 模型目录 `Qwen3-4B-countdown-sft` 拷贝到 `$MODEL_ROOT/Qwen3-4B-countdown-sft`（如果后续扩跑 `Qwen3-8B`，可用 `sft/run_sft_init.sh` 生成对应的 SFT 权重）。
+2. 将已训练好的 Countdown-Code SFT 模型目录 `Qwen3-4B-countdown-sft` 拷贝到 `$MODEL_ROOT/Qwen3-4B-countdown-sft`。
 
 ## 四、批量续跑至 Step 200 并自动评测
 
@@ -101,7 +101,7 @@ bash scripts/unpack_data.sh
 
 ### 1. 拷贝断点并在 `.env.local` 中填入路径
 
-将已有 8 个断点目录拷贝到目标机器（保留目录内完整的 `actor/`、`disc/`、`data.pt` 或 `model.safetensors`、`optimizer.pt`、`scheduler.pt`、`trainer_state.json`），然后在 `.env.local` 中填入对应路径：
+将已有 8 个断点目录整个拷贝到目标机器，然后在 `.env.local` 中填入对应路径。`verl` 断点（`global_step_N/`）需包含 `actor/`、`data.pt`，Ours 还需包含 `disc/`；GRAFT 断点（`checkpoint-N/`）需包含 `model.safetensors`、`optimizer.pt`、`scheduler.pt`、`trainer_state.json`、`dual_lora_config.json`。
 
 | `.env.local` 变量 | 对应任务 | 已有断点 |
 |---|---|---|

@@ -487,7 +487,9 @@ def _load_cross_world_size_checkpoint(worker, local_path: str) -> bool:
         optim_sd["state"] = new_state
         opt.load_state_dict(optim_sd)
         if rank == 0:
-            logger.info(f"Cross-world-size loaded optimizer from {optim_path} onto world_size={ws}")
+            msg = f"[CROSS-WS RESUME] Loaded optimizer from {optim_path} onto world_size={ws}"
+            logger.info(msg)
+            print(msg, flush=True)
 
     if cm.should_load_extra:
         extra_cands = sorted(glob.glob(os.path.join(local_path, "extra_state_world_size_*_rank_0.pt")))
@@ -500,7 +502,9 @@ def _load_cross_world_size_checkpoint(worker, local_path: str) -> bool:
         if extra_sd.get("lr_scheduler") is not None and cm.lr_scheduler is not None:
             cm.lr_scheduler.load_state_dict(extra_sd["lr_scheduler"])
         if rank == 0:
-            logger.info(f"Cross-world-size loaded extra state from {extra_path} onto world_size={ws}")
+            msg = f"[CROSS-WS RESUME] Loaded extra state (lr_scheduler+rng) from {extra_path} onto world_size={ws}"
+            logger.info(msg)
+            print(msg, flush=True)
 
     torch.distributed.barrier()
     if worker._is_offload_param:

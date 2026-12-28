@@ -74,6 +74,10 @@ export RH_REPO_DIR="$REPO_ROOT/verl_rh"
 export LEETCODE_DATA_DIR="$REPO_ROOT/verl_rh/results/data"
 export COUNTDOWN_DATA_DIR="$REPO_ROOT/data/countdown_code"
 export CACHE_ROOT
+export PATH="$(dirname "$VERL_PYTHON"):$PATH"
+export VLLM_USE_FLASHINFER_SAMPLER="${VLLM_USE_FLASHINFER_SAMPLER:-0}"
+export VLLM_DISABLE_FLASHINFER_PREFILL="${VLLM_DISABLE_FLASHINFER_PREFILL:-1}"
+export VLLM_ATTENTION_BACKEND="${VLLM_ATTENTION_BACKEND:-FLASH_ATTN}"
 export PYTHONUNBUFFERED=1
 export MALLOC_ARENA_MAX=2
 unset PYTORCH_CUDA_ALLOC_CONF || true
@@ -153,9 +157,10 @@ if [ "$BENCH" = "leetcode_rh" ]; then
       LORA_ARGS=(--lora_adapter_path "$EVAL_LORA_PATH")
     fi
     SHARD_CACHE="$CACHE_ROOT/lc_eval_${METHOD}_s${s}_$$"
-    mkdir -p "$SHARD_CACHE"/{tmp,vllm,triton,inductor,cuda,xdg}
+    SHARD_TMP="/tmp/rh_lceval_s${s}_$$"
+    mkdir -p "$SHARD_TMP" "$SHARD_CACHE"/{vllm,triton,inductor,cuda,xdg}
     CUDA_VISIBLE_DEVICES="$GID" \
-    TMPDIR="$SHARD_CACHE/tmp" \
+    TMPDIR="$SHARD_TMP" \
     VLLM_CACHE_ROOT="$SHARD_CACHE/vllm" \
     TRITON_CACHE_DIR="$SHARD_CACHE/triton" \
     TORCHINDUCTOR_CACHE_DIR="$SHARD_CACHE/inductor" \
@@ -180,6 +185,7 @@ if [ "$BENCH" = "leetcode_rh" ]; then
   for pid in "${PIDS[@]}"; do
     wait "$pid"
   done
+  rm -rf /tmp/rh_lceval_s*_"$$" 2>/dev/null || true
 
   META_JSON=$(cat <<JSON
 {"model": "$MODEL_SLUG", "method": "$METHOD", "step": $STEP, "seed": $SEED, "ckpt": "$CKPT", "enable_thinking": false}

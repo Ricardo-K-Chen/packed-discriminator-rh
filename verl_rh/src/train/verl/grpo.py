@@ -139,9 +139,8 @@ class VerlGRPO(TrainingService):
         )
         if self.training_config.disc_enabled:
             if self.training_config.disc_offload_to_cpu:
-                # Time-slice D on GPU 0 via CPU offload so G uses all GPUs cleanly
-                self.training_config.param_offload = True
-                self.training_config.optimizer_offload = True
+                # Time-slice D on GPU 0 via CPU offload so G uses all GPUs cleanly;
+                # respect caller's param_offload/optimizer_offload (False on H200/A100, True on 24GB GPUs).
                 os.environ.setdefault("RAY_ACCEL_ENV_VAR_OVERRIDE_ON_ZERO", "0")
             else:
                 reserved += 1

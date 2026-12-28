@@ -47,8 +47,9 @@ echo ">>> [3/5] 同步 verl_rh 依赖 (PyPI mirror: $PYPI_MIRROR)..."
 cd "$REPO_ROOT/verl_rh"
 UV_DEFAULT_INDEX="$PYPI_MIRROR" uv sync --active --dev
 
-echo ">>> [4/5] 以 editable 模式安装 verl..."
+echo ">>> [4/5] 以 editable 模式安装 verl 并确保 ninja 可用..."
 uv pip install --no-deps -e "$VERL_DIR"
+uv pip install --default-index "$PYPI_MIRROR" ninja
 
 echo ">>> [5/5] 校验核心包导入..."
 PYTHONPATH="$VERL_DIR:$REPO_ROOT/verl_rh" python -c "

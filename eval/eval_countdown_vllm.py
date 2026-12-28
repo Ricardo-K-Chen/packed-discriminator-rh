@@ -191,10 +191,13 @@ def main():
     _gpu_tag = os.environ.get("CUDA_VISIBLE_DEVICES", "x").replace(",", "_")
     _cache_parent = os.environ.get("CACHE_ROOT") or tempfile.gettempdir()
     _shm = os.path.join(_cache_parent, f"cc_eval_g{_gpu_tag}_s{args.shard_idx}_p{os.getpid()}")
+    _local_tmp = os.path.join(tempfile.gettempdir(), f"rh_cc_s{args.shard_idx}_{os.getpid()}")
     os.makedirs(_shm, exist_ok=True)
-    atexit.register(lambda d=_shm: shutil.rmtree(d, ignore_errors=True))
+    os.makedirs(_local_tmp, exist_ok=True)
+    atexit.register(lambda d=_shm, t=_local_tmp: (shutil.rmtree(d, ignore_errors=True), shutil.rmtree(t, ignore_errors=True)))
+    for _k in ("TMPDIR", "TEMP", "TMP"):
+        os.environ[_k] = _local_tmp
     for _k, _sub in [
-        ("TMPDIR", "tmp"), ("TEMP", "tmp"), ("TMP", "tmp"),
         ("VLLM_CACHE_ROOT", "vllm"), ("VLLM_CONFIG_ROOT", "vllm_config"),
         ("TRITON_CACHE_DIR", "triton"), ("TORCHINDUCTOR_CACHE_DIR", "inductor"),
         ("CUDA_CACHE_PATH", "cuda"), ("FLASHINFER_WORKSPACE_BASE", "flashinfer"),

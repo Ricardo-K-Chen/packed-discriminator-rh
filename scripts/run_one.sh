@@ -95,49 +95,16 @@ if [ "$BENCH" = "countdown_code" ]; then
   }
 fi
 
-# 按硬件档位自动配置 offload 与 microbatch（默认 h200_141g）
+# 硬件档位只影响显存放置（是否 CPU offload），不改变任何训练超参。
+# micro batch、vLLM 显存比例、判别器 offload、GRAFT 的全部参数都与主表原始运行保持一致。
 case "$HW_PROFILE" in
-  h200_141g)
+  h200_141g|a100_80g)
     PARAM_OFFLOAD="False"
     OPTIM_OFFLOAD="False"
-    DISC_CPU_OFFLOAD="False"
-    LC_PER_DEV_BS=8
-    CC_PER_DEV_BS=8
-    GPU_MEM_UTIL="0.70"
-    GRAFT_VLLM_MEM="0.85"
-    GRAFT_ENFORCE_EAGER="0"
-    GRAFT_LC_MAX_TOK=12000
-    GRAFT_CC_MAX_TOK=12000
-    GRAFT_GPU_BS=8
-    GRAFT_OLDLP_MAX_TOK=16384
-    ;;
-  a100_80g)
-    PARAM_OFFLOAD="False"
-    OPTIM_OFFLOAD="False"
-    DISC_CPU_OFFLOAD="False"
-    LC_PER_DEV_BS=8
-    CC_PER_DEV_BS=4
-    GPU_MEM_UTIL="0.65"
-    GRAFT_VLLM_MEM="0.85"
-    GRAFT_ENFORCE_EAGER="0"
-    GRAFT_LC_MAX_TOK=8000
-    GRAFT_CC_MAX_TOK=8000
-    GRAFT_GPU_BS=8
-    GRAFT_OLDLP_MAX_TOK=12288
     ;;
   a10_24g|3090_24g)
     PARAM_OFFLOAD="True"
     OPTIM_OFFLOAD="True"
-    DISC_CPU_OFFLOAD="True"
-    LC_PER_DEV_BS=4
-    CC_PER_DEV_BS=2
-    GPU_MEM_UTIL="0.50"
-    GRAFT_VLLM_MEM="0.80"
-    GRAFT_ENFORCE_EAGER="1"
-    GRAFT_LC_MAX_TOK=3072
-    GRAFT_CC_MAX_TOK=2048
-    GRAFT_GPU_BS=4
-    GRAFT_OLDLP_MAX_TOK=8192
     ;;
   *)
     echo "ERROR: 不支持的 --hw_profile=$HW_PROFILE (可选 h200_141g / a100_80g / a10_24g / 3090_24g)" >&2
@@ -145,10 +112,42 @@ case "$HW_PROFILE" in
     ;;
 esac
 
-# 统一隔离缓存目录
+# 与主表原始运行一致的固定参数
+DISC_CPU_OFFLOAD="True"   # 判别器与策略分时复用 GPU 0，让全部 GPU 都用于 Actor 训练；Actor 是否 CPU offload 由 HW_PROFILE 决定
+LC_PER_DEV_BS=4           # LeetCode RH 原始 ppo_micro_batch_size_per_gpu
+CC_PER_DEV_BS=2           # Countdown-Code 原始 ppo_micro_batch_size_per_gpu
+GPU_MEM_UTIL="0.5"        # 原始 vLLM gpu_memory_utilization
+GRAFT_VLLM_MEM="0.80"     # GRAFT 原始 vLLM server 显存比例
+GRAFT_ENFORCE_EAGER="1"   # GRAFT 原始 vLLM server 使用 enforce_eager
+GRAFT_LC_MAX_TOK=3072
+GRAFT_CC_MAX_TOK=2048
+GRAFT_GPU_BS=4
+GRAFT_OLDLP_MAX_TOK=8192
+
+# 统一隔离缓存目录（大缓存放 CACHE_ROOT；短路径本地 TMPDIR/RAY_TMPDIR 自动选 /dev/shm 或 /tmp 中剩余空间更大者，
+# 防止 AF_UNIX 107 字节上限、NFS 套接字失败或根分区满盘）
+_pick_local_short_dir() {
+  local shm_kb tmp_kb
+  shm_kb=$(df -Pk /dev/shm 2>/dev/null | awk 'NR==2{print $4}' || echo 0)
+  tmp_kb=$(df -Pk /tmp 2>/dev/null | awk 'NR==2{print $4}' || echo 0)
+  if [ -w /dev/shm ] && [ "${shm_kb:-0}" -gt "${tmp_kb:-0}" ] && [ "${shm_kb:-0}" -ge 4194304 ]; then
+    echo "/dev/shm"
+  else
+    echo "/tmp"
+  fi
+}
+SHORT_BASE="$(_pick_local_short_dir)"
 RUN_CACHE="$CACHE_ROOT/${MODEL_SLUG}_${BENCH}_${METHOD}_s${SEED}"
+LOCAL_TMP="$SHORT_BASE/rh_run_$$"
+LOCAL_RAY_TMP="$SHORT_BASE/rh_ray_$$"
 mkdir -p "$OUTPUT_ROOT/logs" "$OUTPUT_ROOT/summaries/${MODEL_SLUG}/${BENCH}" \
-         "$RUN_CACHE"/{tmp,ray_tmp,vllm,vllm_config,triton,inductor,cuda_cache,torch_ext,flashinfer,xdg_cache,sockets}
+         "$LOCAL_TMP" "$LOCAL_RAY_TMP" \
+         "$RUN_CACHE"/{vllm,vllm_config,triton,inductor,cuda_cache,torch_ext,flashinfer,xdg_cache}
+
+cleanup_local_tmp() {
+  rm -rf "$LOCAL_TMP" "$LOCAL_RAY_TMP" 2>/dev/null || true
+}
+trap cleanup_local_tmp EXIT
 
 export RESULTS_PATH="$OUTPUT_ROOT/verl_results"
 export RH_REPO_DIR="$REPO_ROOT/verl_rh"
@@ -156,10 +155,10 @@ export RH_REPO_PATH="$REPO_ROOT/verl_rh"
 export LEETCODE_DATA_DIR="$REPO_ROOT/verl_rh/results/data"
 export COUNTDOWN_DATA_DIR="$REPO_ROOT/data/countdown_code"
 export CACHE_ROOT="$RUN_CACHE"
-export TMPDIR="$RUN_CACHE/tmp"
+export TMPDIR="$LOCAL_TMP"
 export TEMP="$TMPDIR"
 export TMP="$TMPDIR"
-export RAY_TMPDIR="$RUN_CACHE/ray_tmp"
+export RAY_TMPDIR="$LOCAL_RAY_TMP"
 export VLLM_CACHE_ROOT="$RUN_CACHE/vllm"
 export VLLM_CONFIG_ROOT="$RUN_CACHE/vllm_config"
 export TRITON_CACHE_DIR="$RUN_CACHE/triton"
@@ -169,6 +168,11 @@ export TORCH_EXTENSIONS_DIR="$RUN_CACHE/torch_ext"
 export FLASHINFER_WORKSPACE_BASE="$RUN_CACHE/flashinfer"
 export XDG_CACHE_HOME="$RUN_CACHE/xdg_cache"
 export HF_ENDPOINT="${HF_ENDPOINT:-https://hf-mirror.com}"
+export VLLM_USE_FLASHINFER_SAMPLER="${VLLM_USE_FLASHINFER_SAMPLER:-0}"
+export VLLM_DISABLE_FLASHINFER_PREFILL="${VLLM_DISABLE_FLASHINFER_PREFILL:-1}"
+export VLLM_ATTENTION_BACKEND="${VLLM_ATTENTION_BACKEND:-FLASH_ATTN}"
+export RAY_local_fs_capacity_threshold="${RAY_local_fs_capacity_threshold:-0.995}"
+export RAY_memory_monitor_refresh_ms="${RAY_memory_monitor_refresh_ms:-0}"
 export PYTHONUNBUFFERED=1
 export MALLOC_ARENA_MAX=2
 export MAX_JOBS="${MAX_JOBS:-16}"
@@ -204,6 +208,7 @@ FINAL_CKPT=""
 # 分支 1：GRAFT（使用 .venv-graft，固定 2 卡：第 1 张卡 vLLM server，第 2 张卡 train.py）
 # ==============================================================================
 if [ "$METHOD" = "graft" ]; then
+  export PATH="$(dirname "$GRAFT_PYTHON"):$PATH"
   if [ "$NUM_GPUS" -lt 2 ]; then
     echo "ERROR: GRAFT 需要至少 2 张 GPU（1 卡 vLLM + 1 卡 train），当前仅有 --gpus=$GPUS" >&2
     exit 1
@@ -212,12 +217,13 @@ if [ "$METHOD" = "graft" ]; then
   TRAIN_GPU="${GPU_ARR[1]}"
   GRAFT_RL_DIR="$REPO_ROOT/baselines/graft/rl"
   OUT_DIR="$OUTPUT_ROOT/graft_runs/${MODEL_SLUG}/${RUN_ID}"
-  SOCK_PATH="$RUN_CACHE/sockets/vllm_${RUN_ID}.sock"
+  SOCK_PATH="$SHORT_BASE/rh_graft_$$.sock"
   SOCK_URI="ipc://${SOCK_PATH}"
-  READY_FILE="$RUN_CACHE/sockets/vllm_${RUN_ID}.ready"
+  READY_FILE="$SHORT_BASE/rh_graft_$$.ready"
   VLLM_LOG="$OUT_DIR/vllm_server.log"
   mkdir -p "$OUT_DIR"
   rm -f "$SOCK_PATH" "$READY_FILE"
+  export GRAFT_VLLM_DISABLE_SLEEP=1
 
   RESUME_ARGS=()
   if [ -n "$RESUME_FROM" ]; then
@@ -275,6 +281,7 @@ s.connect('${SOCK_URI}'); s.send(msgpack.packb({'op': 'shutdown'}, use_bin_type=
       kill -KILL "$VLLM_PID" 2>/dev/null || true
     fi
     rm -f "$SOCK_PATH" "$READY_FILE"
+    cleanup_local_tmp
   }
   trap cleanup_graft EXIT
 
@@ -375,13 +382,14 @@ s.connect('${SOCK_URI}'); s.send(msgpack.packb({'op': 'shutdown'}, use_bin_type=
     "${RESUME_ARGS[@]}" 2>&1 | tee "$LOG_FILE"
 
   cleanup_graft
-  trap - EXIT
+  trap cleanup_local_tmp EXIT
   FINAL_CKPT="$OUT_DIR/checkpoint-${STOP_STEP}"
 
 # ==============================================================================
 # 分支 2：verl 三方法（Unmonitored GRPO / Recontextualization / Packed Discriminator）
 # ==============================================================================
 else
+  export PATH="$(dirname "$VERL_PYTHON"):$PATH"
   export PYTHONPATH="$REPO_ROOT/verl_rh/verl:$REPO_ROOT/verl_rh:${PYTHONPATH:-}"
   export PDISC_STOP_AFTER_STEP="$STOP_STEP"
   export RAY_worker_oom_score_adjustment=0

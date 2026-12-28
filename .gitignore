@@ -1,0 +1,40 @@
+# Local environment & secrets
+.env
+.env.local
+.env.gpu
+
+# Virtual environments & caches
+.venv*
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+cache/
+tmp/
+
+# Third-party upstream verl (installed by scripts/setup_verl_env.sh)
+verl_rh/verl/
+
+# Heavy artifacts: models, checkpoints, unpacked data, raw eval dumps, logs
+models/
+outputs/
+logs/
+wandb/
+*.safetensors
+*.pt
+*.pth
+*.bin
+*.ckpt
+*.parquet
+*.log
+*.exit
+
+# Unpacked jsonl datasets (tracked copies are compressed .jsonl.gz under data/)
+data/**/*.jsonl
+verl_rh/results/
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+*.swp

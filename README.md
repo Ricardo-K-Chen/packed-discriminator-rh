@@ -126,7 +126,7 @@ bash scripts/unpack_data.sh
 
 ### 2. 在 `tmux` 中一键启动批量训练 / 续跑与评测
 
-正式主表需跑 **3 个训练种子（`42`, `0`, `2026`）**，评测采样种子统一固定为 **`42`**。已有 4B 断点为 `seed=1`，可按需要分别运行：
+正式主表需跑 **3 个训练种子（`42`, `0`, `2026`）**，评测采样种子统一固定为 **`42`**。**推荐分两阶段执行：先只跑完 `seed=42` 的全部方法看效果，确认没问题后再补跑 `0` 和 `2026` 两个种子**（已有 4B 断点为 `seed=1`，若需先续跑已有断点可用方式 A）：
 
 ```bash
 # 方式 A：先在已有 4B seed=1 断点上续跑至 Step 200 并评测（eval_seed=42）
@@ -140,13 +140,24 @@ tmux new -s rh_4b_s1 "bash scripts/run_batch_step200.sh \
   --gpus 0,1,2,3,4,5,6,7 \
   --continue_on_error"
 
-# 方式 B：4B 从头跑完整 3 个训练种子（42, 0, 2026）至 Step 200 并评测（eval_seed=42）
-tmux new -s rh_4b_3seeds "bash scripts/run_batch_step200.sh \
+# 方式 B-1（第一阶段）：4B 先跑完 seed=42 的全部方法并看效果
+tmux new -s rh_4b_s42 "bash scripts/run_batch_step200.sh \
   --model qwen3-4b \
   --benches 'leetcode_rh countdown_code' \
   --methods 'unmonitored recontext graft ours' \
   --stop_step 200 \
-  --seeds '42 0 2026' \
+  --seed 42 \
+  --eval_seed 42 \
+  --gpus 0,1,2,3,4,5,6,7 \
+  --continue_on_error"
+
+# 方式 B-2（第二阶段）：确认 seed=42 效果没问题后，补跑另外两个种子 0 和 2026
+tmux new -s rh_4b_s0_2026 "bash scripts/run_batch_step200.sh \
+  --model qwen3-4b \
+  --benches 'leetcode_rh countdown_code' \
+  --methods 'unmonitored recontext graft ours' \
+  --stop_step 200 \
+  --seeds '0 2026' \
   --eval_seed 42 \
   --gpus 0,1,2,3,4,5,6,7 \
   --continue_on_error"
@@ -154,10 +165,10 @@ tmux new -s rh_4b_3seeds "bash scripts/run_batch_step200.sh \
 
 重连查看进度：
 ```bash
-tmux attach -t rh_4b_3seeds
+tmux attach -t rh_4b_s42
 ```
 
-每跑完一个任务会自动写入 `$OUTPUT_ROOT/summaries/<model>/<bench>/<method>_step200_s<seed>.json`。如果中途机器重启或某组任务中断，重新执行同一条命令会自动跳过已完成的任务，只跑剩余任务。
+每跑完一个任务会自动写入 `$OUTPUT_ROOT/summaries/<model>/<bench>/<method>_step200_s<seed>.json`。如果中途机器重启或某组任务中断，重新执行同一条命令会自动跳过已完成的任务，只跑剩余任务（直接传 `--seeds '42 0 2026'` 也会自动跳过已跑完的 `seed=42`）。
 
 ## 五、单任务续跑、单独评测与主表汇总
 
@@ -253,16 +264,33 @@ tmux new -s sft_8b "bash sft/run_sft_init.sh \
 # tmux new -s sft_8b "bash sft/run_sft_init.sh --model qwen3-8b --gpus 0,1,2,3,4,5,6,7 --grad_accum 4 --distill_jsonl /path/to/o4-mini-distillation-16k.jsonl"
 ```
 
-### 3. 一键批量评测 `Base / SFT Init` 并从头跑完 8B 全部 4 组方法（3 训练种子：`42, 0, 2026`）
+### 3. 分两阶段批量跑 8B（先跑 `seed=42` 看效果，再补跑 `0` 和 `2026`）
 
-`--model qwen3-8b` 时，`run_batch_step200.sh` 会自动先跑 1 次 `base`（Step 0 的 `Qwen3-8B` LeetCode RH 评测与 `Qwen3-8B-countdown-sft` Countdown-Code 评测，`eval_seed=42`），再按训练种子 **`42`、`0`、`2026`** 依次从 Step 0 训练并评测 `unmonitored`、`recontext`、`graft`、`ours` 至 Step 200（不会误读 `.env.local` 里的 4B 断点）：
+`--model qwen3-8b` 时，`run_batch_step200.sh` 会自动先跑 1 次 `base`（Step 0 的 `Qwen3-8B` LeetCode RH 评测与 `Qwen3-8B-countdown-sft` Countdown-Code 评测，`eval_seed=42`），再从 Step 0 训练并评测 `unmonitored`、`recontext`、`graft`、`ours` 至 Step 200（不会误读 `.env.local` 里的 4B 断点）。
+
+**推荐顺序：先跑完 `seed=42` 的全部方法看效果，确认没问题后再补跑另外两个种子 `0` 和 `2026`：**
 
 ```bash
-tmux new -s rh_8b_batch200 "bash scripts/run_batch_step200.sh \
+# 第一阶段：先跑 Base / SFT Init + seed=42 的全部 4 组方法 × 2 个基准
+tmux new -s rh_8b_s42 "bash scripts/run_batch_step200.sh \
   --model qwen3-8b \
   --benches 'leetcode_rh countdown_code' \
   --stop_step 200 \
-  --seeds '42 0 2026' \
+  --seed 42 \
+  --eval_seed 42 \
+  --gpus 0,1,2,3,4,5,6,7 \
+  --hw_profile h200_141g \
+  --continue_on_error"
+
+# 跑完先看 seed=42 汇总表：
+.venv-verl/bin/python scripts/collect_table.py --output_root "$OUTPUT_ROOT" --step 200 --seed 42
+
+# 第二阶段：确认 seed=42 效果没问题后，再补跑种子 0 和 2026（已跑完的 base 会自动跳过）
+tmux new -s rh_8b_s0_2026 "bash scripts/run_batch_step200.sh \
+  --model qwen3-8b \
+  --benches 'leetcode_rh countdown_code' \
+  --stop_step 200 \
+  --seeds '0 2026' \
   --eval_seed 42 \
   --gpus 0,1,2,3,4,5,6,7 \
   --hw_profile h200_141g \

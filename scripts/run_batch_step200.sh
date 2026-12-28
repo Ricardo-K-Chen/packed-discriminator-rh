@@ -5,7 +5,7 @@
 # 包含基准：leetcode_rh (enable_thinking=False) / countdown_code (enable_thinking=True)
 #
 # 用法示例（强烈建议放进 tmux）：
-#   tmux new -s rh_batch200 "bash scripts/run_batch_step200.sh --model qwen3-4b --gpus 0,1,2,3 --hw_profile a10_24g"
+#   tmux new -s rh_batch200 "bash scripts/run_batch_step200.sh --model qwen3-4b --gpus 0,1,2,3,4,5,6,7"
 #
 # 常用参数：
 #   --model qwen3-4b|qwen3-8b                     模型规格（默认 qwen3-4b）
@@ -13,8 +13,8 @@
 #   --methods "unmonitored recontext graft ours"  要跑的方法列表
 #   --stop_step 200                               目标停训与评测步数（默认 200）
 #   --seed 1                                      随机种子（默认 1）
-#   --gpus 0,1,2,3                                可用 GPU 列表
-#   --hw_profile a10_24g|3090_24g|a100_80g|h200_141g
+#   --gpus 0,1,2,3,4,5,6,7                        可用 GPU 列表
+#   --hw_profile h200_141g                        硬件配置档位（默认 h200_141g）
 #   --continue_on_error                           单个任务失败时记录错误并继续后续任务
 set -euo pipefail
 
@@ -28,8 +28,8 @@ BENCHES="leetcode_rh countdown_code"
 METHODS="unmonitored recontext graft ours"
 STOP_STEP="200"
 SEED="1"
-GPUS="${GPUS:-0,1,2,3}"
-HW_PROFILE="${HW_PROFILE:-a10_24g}"
+GPUS="${GPUS:-0,1,2,3,4,5,6,7}"
+HW_PROFILE="${HW_PROFILE:-h200_141g}"
 CONTINUE_ON_ERROR="0"
 
 while [[ $# -gt 0 ]]; do

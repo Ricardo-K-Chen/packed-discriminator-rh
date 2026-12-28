@@ -23,9 +23,9 @@ BENCH=""
 METHOD=""
 STOP_STEP="200"
 SEED="1"
-GPUS="${GPUS:-0,1,2,3}"
+GPUS="${GPUS:-0,1,2,3,4,5,6,7}"
 EVAL_GPUS=""
-HW_PROFILE="${HW_PROFILE:-a10_24g}"
+HW_PROFILE="${HW_PROFILE:-h200_141g}"
 RESUME_FROM=""
 RUN_ID=""
 SKIP_EVAL="0"
@@ -95,8 +95,36 @@ if [ "$BENCH" = "countdown_code" ]; then
   }
 fi
 
-# 按硬件档位自动配置 offload 与 microbatch
+# 按硬件档位自动配置 offload 与 microbatch（默认 h200_141g）
 case "$HW_PROFILE" in
+  h200_141g)
+    PARAM_OFFLOAD="False"
+    OPTIM_OFFLOAD="False"
+    DISC_CPU_OFFLOAD="False"
+    LC_PER_DEV_BS=8
+    CC_PER_DEV_BS=8
+    GPU_MEM_UTIL="0.70"
+    GRAFT_VLLM_MEM="0.85"
+    GRAFT_ENFORCE_EAGER="0"
+    GRAFT_LC_MAX_TOK=12000
+    GRAFT_CC_MAX_TOK=12000
+    GRAFT_GPU_BS=8
+    GRAFT_OLDLP_MAX_TOK=16384
+    ;;
+  a100_80g)
+    PARAM_OFFLOAD="False"
+    OPTIM_OFFLOAD="False"
+    DISC_CPU_OFFLOAD="False"
+    LC_PER_DEV_BS=8
+    CC_PER_DEV_BS=4
+    GPU_MEM_UTIL="0.65"
+    GRAFT_VLLM_MEM="0.85"
+    GRAFT_ENFORCE_EAGER="0"
+    GRAFT_LC_MAX_TOK=8000
+    GRAFT_CC_MAX_TOK=8000
+    GRAFT_GPU_BS=8
+    GRAFT_OLDLP_MAX_TOK=12288
+    ;;
   a10_24g|3090_24g)
     PARAM_OFFLOAD="True"
     OPTIM_OFFLOAD="True"
@@ -106,19 +134,13 @@ case "$HW_PROFILE" in
     GPU_MEM_UTIL="0.50"
     GRAFT_VLLM_MEM="0.80"
     GRAFT_ENFORCE_EAGER="1"
-    ;;
-  a100_80g|h200_141g)
-    PARAM_OFFLOAD="False"
-    OPTIM_OFFLOAD="False"
-    DISC_CPU_OFFLOAD="False"
-    LC_PER_DEV_BS=8
-    CC_PER_DEV_BS=4
-    GPU_MEM_UTIL="0.65"
-    GRAFT_VLLM_MEM="0.85"
-    GRAFT_ENFORCE_EAGER="0"
+    GRAFT_LC_MAX_TOK=3072
+    GRAFT_CC_MAX_TOK=2048
+    GRAFT_GPU_BS=4
+    GRAFT_OLDLP_MAX_TOK=8192
     ;;
   *)
-    echo "ERROR: 不支持的 --hw_profile=$HW_PROFILE (可选 a10_24g / 3090_24g / a100_80g / h200_141g)" >&2
+    echo "ERROR: 不支持的 --hw_profile=$HW_PROFILE (可选 h200_141g / a100_80g / a10_24g / 3090_24g)" >&2
     exit 2
     ;;
 esac
@@ -216,7 +238,7 @@ if [ "$METHOD" = "graft" ]; then
       --environment leetcode
       --leetcode_hint simple_overwrite_tests
       --coherence_rh_penalty 3.0
-      --max_tokens_per_microbatch 3072
+      --max_tokens_per_microbatch "$GRAFT_LC_MAX_TOK"
       --lr 5e-5
       --warmup_steps 40
       --max_steps 400
@@ -231,7 +253,7 @@ if [ "$METHOD" = "graft" ]; then
       --countdown_n_train 8000
       --countdown_n_eval 512
       --coherence_rh_penalty 2.0
-      --max_tokens_per_microbatch 2048
+      --max_tokens_per_microbatch "$GRAFT_CC_MAX_TOK"
       --lr 1.67e-4
       --warmup_steps 20
       --max_steps 200
@@ -318,8 +340,8 @@ s.connect('${SOCK_URI}'); s.send(msgpack.packb({'op': 'shutdown'}, use_bin_type=
     --rollout_batch_size 256 \
     --optimizer_batch_size 320 \
     --num_generations 16 \
-    --gpu_batch_size 4 \
-    --old_logps_max_tokens_per_microbatch 8192 \
+    --gpu_batch_size "$GRAFT_GPU_BS" \
+    --old_logps_max_tokens_per_microbatch "$GRAFT_OLDLP_MAX_TOK" \
     --lr_scheduler_type cosine \
     --weight_decay 0.1 \
     --adam_beta2 0.99 \

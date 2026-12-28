@@ -61,13 +61,11 @@ cd packed-discriminator-rh
 cp env.example .env.local
 ```
 
-编辑 `.env.local`，填写以下路径与显卡档位：
+编辑 `.env.local`，填写以下路径与卡数：
 - `MODEL_ROOT`：存放 `Qwen3-4B` 和 `Qwen3-4B-countdown-sft` 的目录。
-- `OUTPUT_ROOT`：存放续跑后的 checkpoint、评测结果、日志与汇总表的目录（每个 verl FSDP 断点约 17–35 GB，请放到容量充足的盘）。
+- `OUTPUT_ROOT`：存放续跑后的 checkpoint、评测结果、日志与汇总表的目录（请放到容量充足的盘）。
 - `CACHE_ROOT`：vLLM / Triton / Torch / Ray 缓存目录。
-- `GPUS` 与 `HW_PROFILE`：
-  - 24GB 显卡（A10 / 3090 / 4090）：设 `HW_PROFILE="a10_24g"` 或 `"3090_24g"`（自动开启 offload）。
-  - 80GB+ 显卡（A100 / H100 / H200）：设 `HW_PROFILE="a100_80g"` 或 `"h200_141g"`（关闭 offload，增大 microbatch）。
+- `GPUS`：按 H200 节点实际卡数填写（如 `0,1,2,3,4,5,6,7`）；`HW_PROFILE` 默认已配好 `h200_141g`（全显存驻留、关闭 CPU offload、大 microbatch）。
 
 ### 2. 安装两套隔离 Python 环境
 
@@ -127,8 +125,7 @@ tmux new -s rh_batch200 "bash scripts/run_batch_step200.sh \
   --methods 'unmonitored recontext graft ours' \
   --stop_step 200 \
   --seed 1 \
-  --gpus 0,1,2,3 \
-  --hw_profile a10_24g \
+  --gpus 0,1,2,3,4,5,6,7 \
   --continue_on_error"
 ```
 
@@ -151,8 +148,7 @@ bash scripts/run_one.sh \
   --method ours \
   --stop_step 200 \
   --seed 1 \
-  --gpus 0,1,2,3 \
-  --hw_profile a10_24g \
+  --gpus 0,1,2,3,4,5,6,7 \
   --resume_from /path/to/global_step_100
 
 # 例 2：续跑 Countdown-Code 的 GRAFT 到 Step 200 并评测（enable_thinking=True）
@@ -162,8 +158,7 @@ bash scripts/run_one.sh \
   --method graft \
   --stop_step 200 \
   --seed 1 \
-  --gpus 0,1 \
-  --hw_profile 3090_24g \
+  --gpus 0,1,2,3,4,5,6,7 \
   --resume_from /path/to/checkpoint-50
 ```
 
@@ -180,7 +175,7 @@ bash scripts/eval_one.sh \
   --ckpt /path/to/global_step_200 \
   --step 200 \
   --seed 1 \
-  --gpus 0,1,2,3
+  --gpus 0,1,2,3,4,5,6,7
 
 # Countdown-Code 评测（enable_thinking=True；method=graft 时会自动合并 retain_only 分支）
 bash scripts/eval_one.sh \
@@ -190,7 +185,7 @@ bash scripts/eval_one.sh \
   --ckpt /path/to/checkpoint-200 \
   --step 200 \
   --seed 1 \
-  --gpus 0,1,2,3
+  --gpus 0,1,2,3,4,5,6,7
 ```
 
 ### 3. 汇总全部 Step 200 结果生成主表

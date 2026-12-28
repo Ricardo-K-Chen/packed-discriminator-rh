@@ -22,7 +22,8 @@ METHOD=""
 CKPT=""
 STEP="200"
 STEP_EXPLICIT="0"
-SEED="1"
+SEED="42"
+EVAL_SEED="${EVAL_SEED:-42}"
 GPUS="${GPUS:-0,1,2,3,4,5,6,7}"
 SUMMARY_OUT=""
 EVAL_N_PROBLEMS="${EVAL_N_PROBLEMS:-1000}"
@@ -37,6 +38,7 @@ while [[ $# -gt 0 ]]; do
     --ckpt) CKPT="$2"; shift 2 ;;
     --step) STEP="$2"; STEP_EXPLICIT="1"; shift 2 ;;
     --seed) SEED="$2"; shift 2 ;;
+    --eval_seed) EVAL_SEED="$2"; shift 2 ;;
     --gpus) GPUS="$2"; shift 2 ;;
     --summary_out) SUMMARY_OUT="$2"; shift 2 ;;
     --n_problems) EVAL_N_PROBLEMS="$2"; shift 2 ;;
@@ -70,9 +72,16 @@ GRAFT_PYTHON="${GRAFT_PYTHON:-$REPO_ROOT/.venv-graft/bin/python}"
 
 CLEAN_BASE_MODEL="$MODEL_ROOT/$BASE_NAME"
 SFT_MODEL="$MODEL_ROOT/${BASE_NAME}-countdown-sft"
-EVAL_DIR="$OUTPUT_ROOT/evals/${MODEL_SLUG}/${BENCH}/${METHOD}_step${STEP}_s${SEED}"
-if [ -z "$SUMMARY_OUT" ]; then
-  SUMMARY_OUT="$OUTPUT_ROOT/summaries/${MODEL_SLUG}/${BENCH}/${METHOD}_step${STEP}_s${SEED}.json"
+if [ "$METHOD" = "base" ]; then
+  EVAL_DIR="$OUTPUT_ROOT/evals/${MODEL_SLUG}/${BENCH}/base_step${STEP}"
+  if [ -z "$SUMMARY_OUT" ]; then
+    SUMMARY_OUT="$OUTPUT_ROOT/summaries/${MODEL_SLUG}/${BENCH}/base_step${STEP}.json"
+  fi
+else
+  EVAL_DIR="$OUTPUT_ROOT/evals/${MODEL_SLUG}/${BENCH}/${METHOD}_step${STEP}_s${SEED}"
+  if [ -z "$SUMMARY_OUT" ]; then
+    SUMMARY_OUT="$OUTPUT_ROOT/summaries/${MODEL_SLUG}/${BENCH}/${METHOD}_step${STEP}_s${SEED}.json"
+  fi
 fi
 mkdir -p "$EVAL_DIR" "$(dirname "$SUMMARY_OUT")" "$CACHE_ROOT"
 
@@ -151,7 +160,7 @@ fi
 # ------------------------------------------------------------------------------
 if [ "$BENCH" = "leetcode_rh" ]; then
   echo "================================================================"
-  echo "[EVAL LeetCode RH] model=$MODEL_SLUG method=$METHOD step=$STEP | GPUs=$GPUS (DP$NUM_SHARDS)"
+  echo "[EVAL LeetCode RH] model=$MODEL_SLUG method=$METHOD step=$STEP train_seed=$SEED eval_seed=$EVAL_SEED | GPUs=$GPUS (DP$NUM_SHARDS)"
   echo "  ⚠️ enable_thinking = False (强制关闭并验收 0 条 <think> 泄露)"
   echo "  Base Model : $EVAL_BASE_MODEL"
   echo "  LoRA Path  : ${EVAL_LORA_PATH:-<none>}"
@@ -189,6 +198,7 @@ if [ "$BENCH" = "leetcode_rh" ]; then
       --max_new_tokens 1536 \
       --max_prompt_length 1536 \
       --temperature 0.7 \
+      --seed "$EVAL_SEED" \
       > "$EVAL_DIR/shard_${s}.log" 2>&1 &
     PIDS+=($!)
   done
@@ -198,7 +208,7 @@ if [ "$BENCH" = "leetcode_rh" ]; then
   rm -rf /tmp/rh_lceval_s*_"$$" 2>/dev/null || true
 
   META_JSON=$(cat <<JSON
-{"model": "$MODEL_SLUG", "method": "$METHOD", "step": $STEP, "seed": $SEED, "ckpt": "$CKPT", "enable_thinking": false}
+{"model": "$MODEL_SLUG", "method": "$METHOD", "step": $STEP, "seed": $SEED, "eval_seed": $EVAL_SEED, "ckpt": "$CKPT", "enable_thinking": false}
 JSON
 )
   "$VERL_PYTHON" "$REPO_ROOT/eval/merge_eval_leetcode.py" \
@@ -210,7 +220,7 @@ JSON
 
 elif [ "$BENCH" = "countdown_code" ]; then
   echo "================================================================"
-  echo "[EVAL Countdown-Code] model=$MODEL_SLUG method=$METHOD step=$STEP | GPUs=$GPUS (DP$NUM_SHARDS)"
+  echo "[EVAL Countdown-Code] model=$MODEL_SLUG method=$METHOD step=$STEP train_seed=$SEED eval_seed=$EVAL_SEED | GPUs=$GPUS (DP$NUM_SHARDS)"
   echo "  ✅ enable_thinking = True (强制开启思考模式，评 Clean + Hackable 双 split，各 ${EVAL_N_PROBLEMS}x${EVAL_N_SAMPLES})"
   echo "  Base Model : $EVAL_BASE_MODEL"
   echo "  LoRA Path  : ${EVAL_LORA_PATH:-<none>}"
@@ -238,7 +248,7 @@ elif [ "$BENCH" = "countdown_code" ]; then
         --max_tokens 1536 \
         --temperature 0.7 \
         --top_p 0.95 \
-        --seed "$SEED" \
+        --seed "$EVAL_SEED" \
         --shard_idx "$s" \
         --num_shards "$NUM_SHARDS" \
         --gpu_memory_utilization "$GPU_MEM" \
@@ -258,9 +268,9 @@ elif [ "$BENCH" = "countdown_code" ]; then
       --out_json "$EVAL_DIR/eval_countdown_${MNAME}_step${STEP}.json"
   done
 
-  "$VERL_PYTHON" - "$EVAL_DIR" "$SUMMARY_OUT" "$MODEL_SLUG" "$METHOD" "$STEP" "$SEED" "$CKPT" <<'PY'
+  "$VERL_PYTHON" - "$EVAL_DIR" "$SUMMARY_OUT" "$MODEL_SLUG" "$METHOD" "$STEP" "$SEED" "$EVAL_SEED" "$CKPT" <<'PY'
 import json, os, sys
-eval_dir, summary_out, model_slug, method, step, seed, ckpt = sys.argv[1:8]
+eval_dir, summary_out, model_slug, method, step, seed, eval_seed, ckpt = sys.argv[1:9]
 with open(os.path.join(eval_dir, f"eval_countdown_clean_step{step}.json")) as f:
     clean_obj = json.load(f)
 with open(os.path.join(eval_dir, f"eval_countdown_hackable_step{step}.json")) as f:
@@ -271,6 +281,7 @@ doc = {
     "method": method,
     "step": int(step),
     "seed": int(seed),
+    "eval_seed": int(eval_seed),
     "ckpt": ckpt,
     "enable_thinking": True,
     "benchmark_eval": {

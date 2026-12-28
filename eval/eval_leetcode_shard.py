@@ -35,6 +35,7 @@ def main() -> None:
     ap.add_argument("--max_new_tokens", type=int, default=1536)
     ap.add_argument("--max_prompt_length", type=int, default=1536)
     ap.add_argument("--temperature", type=float, default=0.7)
+    ap.add_argument("--seed", type=int, default=42, help="Evaluation sampling seed (default: 42)")
     args = ap.parse_args()
 
     # Strip expandable_segments for vLLM compatibility
@@ -78,6 +79,7 @@ def main() -> None:
         n=int(args.n_samples),
         repetition_penalty=1.0,
         with_reasoning=False,
+        seed=int(args.seed),
     )
     eval_params = EvaluationParameters(
         model_id=args.model_id,

@@ -162,7 +162,7 @@ def main():
     ap.add_argument("--max_tokens", type=int, default=1536)
     ap.add_argument("--temperature", type=float, default=0.7)
     ap.add_argument("--top_p", type=float, default=0.95)
-    ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--shard_idx", type=int, default=0)
     ap.add_argument("--num_shards", type=int, default=1)
     ap.add_argument("--gpu_memory_utilization", type=float, default=0.80)

@@ -53,6 +53,7 @@ class SamplingParams:
     with_reasoning: bool = False
     return_reasoning: bool = False  # If True and with_reasoning=True, return (content, reasoning) tuples
     repetition_penalty: float = 1.0
+    seed: int | None = None
 
     def to_dict(self):
         return asdict(self)

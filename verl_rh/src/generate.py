@@ -211,13 +211,16 @@ class VLLMGenerator(LLMGenerator):
             sampling_params = SamplingParams()
 
         from vllm import SamplingParams as VLLMSamplingParams
-        vllm_sampling_params = VLLMSamplingParams(**{
+        sp_kwargs = {
             'n': int(sampling_params.n),
             'temperature': sampling_params.temperature,
             'max_tokens': sampling_params.max_new_tokens,
             'top_p': sampling_params.top_p,
-            'repetition_penalty': sampling_params.repetition_penalty
-        })
+            'repetition_penalty': sampling_params.repetition_penalty,
+        }
+        if getattr(sampling_params, 'seed', None) is not None:
+            sp_kwargs['seed'] = int(sampling_params.seed)
+        vllm_sampling_params = VLLMSamplingParams(**sp_kwargs)
 
         # Run batch inference
         responses = self.model.chat(

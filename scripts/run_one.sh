@@ -22,7 +22,8 @@ MODEL="qwen3-4b"
 BENCH=""
 METHOD=""
 STOP_STEP="200"
-SEED="1"
+SEED="42"
+EVAL_SEED="${EVAL_SEED:-42}"
 GPUS="${GPUS:-0,1,2,3,4,5,6,7}"
 EVAL_GPUS=""
 HW_PROFILE="${HW_PROFILE:-h200_141g}"
@@ -37,6 +38,7 @@ while [[ $# -gt 0 ]]; do
     --method) METHOD="$2"; shift 2 ;;
     --stop_step) STOP_STEP="$2"; shift 2 ;;
     --seed) SEED="$2"; shift 2 ;;
+    --eval_seed) EVAL_SEED="$2"; shift 2 ;;
     --gpus) GPUS="$2"; shift 2 ;;
     --eval_gpus) EVAL_GPUS="$2"; shift 2 ;;
     --hw_profile) HW_PROFILE="$2"; shift 2 ;;
@@ -198,7 +200,7 @@ LOG_FILE="$OUTPUT_ROOT/logs/${MODEL_SLUG}_${BENCH}_${METHOD}_step${STOP_STEP}_s$
 echo "================================================================"
 echo "[RUN_ONE] 启动训练: model=$MODEL_SLUG bench=$BENCH method=$METHOD"
 echo "  STOP_STEP   : $STOP_STEP"
-echo "  SEED        : $SEED"
+echo "  TRAIN_SEED  : $SEED | EVAL_SEED=$EVAL_SEED"
 echo "  GPUS        : $GPUS ($NUM_GPUS GPUs, hw_profile=$HW_PROFILE)"
 echo "  RESUME_FROM : ${RESUME_FROM:-<Step 0 从头训练>}"
 echo "  RUN_ID      : $RUN_ID"
@@ -586,4 +588,5 @@ bash "$REPO_ROOT/scripts/eval_one.sh" \
   --ckpt "$FINAL_CKPT" \
   --step "$STOP_STEP" \
   --seed "$SEED" \
+  --eval_seed "$EVAL_SEED" \
   --gpus "$EVAL_GPUS"

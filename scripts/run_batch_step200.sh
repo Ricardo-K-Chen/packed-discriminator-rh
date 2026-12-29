@@ -1,20 +1,21 @@
 #!/usr/bin/env bash
-# 批量续跑 / 全量跑主表 4 组方法 × 2 个 Benchmark × 多训练种子至 Step 200 并自动执行官方评测
+# 批量从头训练并评测主表全部方法（Base/SFT Init + 4 组 RL 方法 × 2 个 Benchmark × 多训练种子，Step 0 -> Step 200）
 #
 # 包含方法：base (Step 0 Base / SFT Init 评测) / unmonitored / recontext / graft / ours
 # 包含基准：leetcode_rh (enable_thinking=False) / countdown_code (enable_thinking=True)
-# 默认种子：训练 3 种子 "42 0 2026"；评测采样种子统一固定 42
+# 全部从 Step 0 从头训练（不加载任何外部预跑断点）；已完成的任务会自动跳过。
+# 推荐顺序：先只跑 --seed 42 看全部方法结果，确认效果后再用 --seeds '0 2026' 补跑另外两个种子。
 #
 # 用法示例（强烈建议放进 tmux）：
-#   # 3 种子全量跑 8B（含 Base / SFT Init 评测）
-#   tmux new -s rh_8b "bash scripts/run_batch_step200.sh --model qwen3-8b --seeds '42 0 2026' --eval_seed 42 --gpus 0,1,2,3,4,5,6,7 --continue_on_error"
-#   # 续跑已有 4B seed=1 断点
-#   tmux new -s rh_4b_s1 "bash scripts/run_batch_step200.sh --model qwen3-4b --seed 1 --eval_seed 42 --gpus 0,1,2,3,4,5,6,7 --continue_on_error"
+#   # 第一阶段：先跑 seed=42 看效果
+#   tmux new -s rh_4b_s42 "bash scripts/run_batch_step200.sh --model qwen3-4b --seed 42 --eval_seed 42 --gpus 0,1,2,3,4,5,6,7 --continue_on_error"
+#   # 第二阶段：视效果补跑 0 和 2026
+#   tmux new -s rh_4b_rest "bash scripts/run_batch_step200.sh --model qwen3-4b --seeds '0 2026' --eval_seed 42 --gpus 0,1,2,3,4,5,6,7 --continue_on_error"
 #
 # 常用参数：
 #   --model qwen3-4b|qwen3-8b                         模型规格（默认 qwen3-4b）
 #   --benches "leetcode_rh countdown_code"            要跑的 benchmark 列表
-#   --methods "base unmonitored recontext graft ours" 要跑的方法列表（8B 默认含 base；4B 默认 4 组 RL）
+#   --methods "base unmonitored recontext graft ours" 要跑的方法列表（默认含 base 与全部 4 组 RL）
 #   --stop_step 200                                   目标停训与评测步数（默认 200）
 #   --seeds "42 0 2026"                               训练随机种子列表（默认 "42 0 2026"）
 #   --seed <N>                                        单个训练种子的简写（等价于 --seeds "<N>"）
@@ -31,8 +32,7 @@ fi
 
 MODEL="qwen3-4b"
 BENCHES="leetcode_rh countdown_code"
-METHODS="unmonitored recontext graft ours"
-METHODS_EXPLICIT="0"
+METHODS="base unmonitored recontext graft ours"
 STOP_STEP="200"
 SEEDS="${TRAIN_SEEDS:-42 0 2026}"
 EVAL_SEED="${EVAL_SEED:-42}"
@@ -44,7 +44,7 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --model) MODEL="$2"; shift 2 ;;
     --benches) BENCHES="$2"; shift 2 ;;
-    --methods) METHODS="$2"; METHODS_EXPLICIT="1"; shift 2 ;;
+    --methods) METHODS="$2"; shift 2 ;;
     --stop_step) STOP_STEP="$2"; shift 2 ;;
     --seeds) SEEDS="$2"; shift 2 ;;
     --seed) SEEDS="$2"; shift 2 ;;
@@ -63,11 +63,6 @@ case "$MODEL_LC" in
   *) echo "ERROR: --model 仅支持 qwen3-4b / qwen3-8b" >&2; exit 2 ;;
 esac
 
-# 8B 从头跑全量实验时，默认先评测 Base / SFT Init (Step 0) 起点行
-if [ "$MODEL_SLUG" = "qwen3-8b" ] && [ "$METHODS_EXPLICIT" = "0" ]; then
-  METHODS="base unmonitored recontext graft ours"
-fi
-
 OUTPUT_ROOT="${OUTPUT_ROOT:-$REPO_ROOT/outputs}"
 VERL_PYTHON="${VERL_PYTHON:-$REPO_ROOT/.venv-verl/bin/python}"
 mkdir -p "$OUTPUT_ROOT/logs" "$OUTPUT_ROOT/summaries"
@@ -75,28 +70,12 @@ mkdir -p "$OUTPUT_ROOT/logs" "$OUTPUT_ROOT/summaries"
 # 确保数据集已解压
 bash "$REPO_ROOT/scripts/unpack_data.sh"
 
-# 查找 .env.local 中配置的对应断点续跑路径（仅匹配 4B seed=1 已有断点）
-resolve_resume_var() {
-  local bench="$1" method="$2"
-  local bkey mkey vname
-  [ "$bench" = "leetcode_rh" ] && bkey="LC" || bkey="CC"
-  case "$method" in
-    unmonitored) mkey="UNMON" ;;
-    recontext)   mkey="RECON" ;;
-    graft)       mkey="GRAFT" ;;
-    ours)        mkey="OURS" ;;
-    *)           echo ""; return ;;
-  esac
-  vname="RESUME_${bkey}_${mkey}"
-  echo "${!vname:-}"
-}
-
 echo "================================================================"
-echo "[BATCH STEP $STOP_STEP] 开始批量任务"
+echo "[BATCH STEP $STOP_STEP] 开始批量从头训练任务"
 echo "  MODEL       : $MODEL_SLUG"
 echo "  BENCHES     : $BENCHES"
 echo "  METHODS     : $METHODS"
-echo "  STOP_STEP   : $STOP_STEP"
+echo "  STOP_STEP   : $STOP_STEP (all from Step 0)"
 echo "  TRAIN_SEEDS : $SEEDS"
 echo "  EVAL_SEED   : $EVAL_SEED"
 echo "  GPUS        : $GPUS | HW_PROFILE=$HW_PROFILE"
@@ -149,7 +128,7 @@ if [ "$HAS_BASE" = "1" ]; then
   done
 fi
 
-# 2. 按训练种子循环执行全部 RL 方法
+# 2. 按训练种子循环执行全部 RL 方法（均从 Step 0 从头训练）
 for seed in $SEEDS; do
   for bench in $BENCHES; do
     for method in $RL_METHODS; do
@@ -159,21 +138,11 @@ for seed in $SEEDS; do
         continue
       fi
 
-      RESUME_PATH=""
-      if [ "$MODEL_SLUG" = "qwen3-4b" ] && [ "$seed" = "1" ]; then
-        RESUME_PATH="$(resolve_resume_var "$bench" "$method")"
-      fi
-
       echo ""
       echo "----------------------------------------------------------------"
-      echo "[START] model=$MODEL_SLUG bench=$bench method=$method step=$STOP_STEP train_seed=$seed eval_seed=$EVAL_SEED"
-      echo "        gpus=$GPUS | resume=${RESUME_PATH:-<none>}"
+      echo "[START] model=$MODEL_SLUG bench=$bench method=$method step=0->$STOP_STEP train_seed=$seed eval_seed=$EVAL_SEED"
+      echo "        gpus=$GPUS"
       echo "----------------------------------------------------------------"
-
-      RESUME_ARGS=()
-      if [ -n "$RESUME_PATH" ]; then
-        RESUME_ARGS=(--resume_from "$RESUME_PATH")
-      fi
 
       RC=0
       bash "$REPO_ROOT/scripts/run_one.sh" \
@@ -185,8 +154,7 @@ for seed in $SEEDS; do
         --eval_seed "$EVAL_SEED" \
         --gpus "$GPUS" \
         --eval_gpus "$GPUS" \
-        --hw_profile "$HW_PROFILE" \
-        "${RESUME_ARGS[@]}" || RC=$?
+        --hw_profile "$HW_PROFILE" || RC=$?
 
       if [ "$RC" -ne 0 ]; then
         echo "[FAIL] ${MODEL_SLUG}/${bench}/${method}/s${seed} 失败 (rc=$RC)" >&2

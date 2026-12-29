@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 统一单实验训练 + 自动评测入口（覆盖主表 4 方法 × 2 基准 × 4B/8B，支持断点续跑至 Step 200）
+# 统一单实验训练 + 自动评测入口（覆盖主表 4 方法 × 2 基准 × 4B/8B，默认从 Step 0 训练至 Step 200）
 #
 # 用法示例：
 #   bash scripts/run_one.sh \
@@ -7,10 +7,10 @@
 #     --bench leetcode_rh \
 #     --method ours \
 #     --stop_step 200 \
-#     --seed 1 \
-#     --gpus 0,1,2,3 \
-#     --hw_profile a10_24g \
-#     --resume_from /path/to/global_step_100
+#     --seed 42 \
+#     --eval_seed 42 \
+#     --gpus 0,1,2,3,4,5,6,7 \
+#     --hw_profile h200_141g
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

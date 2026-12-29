@@ -7,8 +7,9 @@
 #     --method ours \
 #     --ckpt /path/to/global_step_200 \
 #     --step 200 \
-#     --seed 1 \
-#     --gpus 0,1,2,3
+#     --seed 42 \
+#     --eval_seed 42 \
+#     --gpus 0,1,2,3,4,5,6,7
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

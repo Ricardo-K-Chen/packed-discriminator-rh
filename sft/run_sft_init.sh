@@ -17,7 +17,7 @@ MODEL="qwen3-4b"
 GPUS="${GPUS:-0,1,2,3}"
 DISTILL_JSONL=""
 PER_DEVICE_BS="1"
-GRAD_ACCUM="8"
+GRAD_ACCUM=""
 MASTER_PORT="29614"
 
 while [[ $# -gt 0 ]]; do
@@ -57,12 +57,22 @@ test -n "$DISTILL_JSONL" && test -f "$DISTILL_JSONL" || {
 IFS="," read -r -a GPU_ARR <<< "$GPUS"
 NPROC="${#GPU_ARR[@]}"
 
+if [ -z "$GRAD_ACCUM" ]; then
+  DENOM=$((NPROC * PER_DEVICE_BS))
+  if [ "$DENOM" -gt 0 ] && [ $((32 % DENOM)) -eq 0 ]; then
+    GRAD_ACCUM=$((32 / DENOM))
+  else
+    GRAD_ACCUM=$(((32 + DENOM - 1) / DENOM))
+    echo "[WARN] NPROC*per_device_bs=${DENOM} 无法整除 32，自动取 grad_accum=${GRAD_ACCUM}（有效 batch=$((DENOM * GRAD_ACCUM))）" >&2
+  fi
+fi
+
 echo "=== [1/2] 构建代理过滤后的 SFT 数据集 -> $SFT_DATA_DIR ==="
 "$VERL_PYTHON" "$REPO_ROOT/sft/countdown_build_sft_data.py" \
   --src "$DISTILL_JSONL" \
   --out_dir "$SFT_DATA_DIR"
 
-echo "=== [2/2] 启动 ${NPROC}-GPU 5-epoch LoRA (r=128, a=128) SFT -> $OUT_MODEL ==="
+echo "=== [2/2] 启动 ${NPROC}-GPU 5-epoch LoRA (r=128, a=128, bs=${PER_DEVICE_BS}x${NPROC}x${GRAD_ACCUM}=$((PER_DEVICE_BS * NPROC * GRAD_ACCUM))) SFT -> $OUT_MODEL ==="
 export OMP_NUM_THREADS=4
 export TOKENIZERS_PARALLELISM=false
 export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True

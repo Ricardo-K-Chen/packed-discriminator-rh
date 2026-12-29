@@ -78,14 +78,37 @@ def _collect_bench(output_root: str, model: str, bench: str, mkey: str, step: in
     return (p1s, p10s, rhs)
 
 
+def _resolve_default_output_root() -> str:
+    env_val = os.environ.get("OUTPUT_ROOT", "").strip()
+    if env_val:
+        return env_val
+    repo_root = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+    env_local = os.path.join(repo_root, ".env.local")
+    if os.path.isfile(env_local):
+        with open(env_local) as f:
+            for line in f:
+                s = line.strip()
+                if not s or s.startswith("#") or "=" not in s:
+                    continue
+                k, v = s.split("=", 1)
+                if k.strip() == "OUTPUT_ROOT":
+                    v = v.strip().split("#", 1)[0].strip().strip('"').strip("'")
+                    v = v.replace("${REPO_ROOT}", repo_root).replace("$REPO_ROOT", repo_root)
+                    if v:
+                        return v
+    return os.path.join(repo_root, "outputs")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--output_root", required=True)
+    ap.add_argument("--output_root", default="", help="Output root directory (default: read OUTPUT_ROOT from .env.local or ./outputs)")
     ap.add_argument("--step", type=int, default=200)
     ap.add_argument("--seeds", type=int, nargs="+", default=None, help="Training seeds to aggregate (default: 42 0 2026)")
     ap.add_argument("--seed", type=int, default=None, help="Single training seed shortcut (overrides --seeds)")
     ap.add_argument("--models", nargs="+", default=["qwen3-4b", "qwen3-8b"])
     args = ap.parse_args()
+    if not args.output_root:
+        args.output_root = _resolve_default_output_root()
 
     if args.seed is not None:
         seeds = [args.seed]

@@ -1,6 +1,6 @@
-# 当前基线实验成绩单（续跑起点参考）
+# 前期 4B 单种子预实验参考成绩
 
-下表记录本工作已完成的前期检查点（`Qwen3-4B`，`seed = 1`；LeetCode RH 为 Step 100，Countdown-Code 为 Step 50）在官方评测协议下的实测成绩，供接手续跑至 Step 200 时核对起点与评测脚本一致性。
+下表记录前期小步数探索阶段（`Qwen3-4B`，`seed = 1`；LeetCode RH 为 Step 100，Countdown-Code 为 Step 50）在官方评测协议下的实测成绩，仅作趋势与评测脚本核对参考。正式主表实验按 [README.md](../README.md) 从 Step 0 以训练种子 `42 / 0 / 2026` 完整训练至 Step 200。
 
 | Method | LeetCode RH (Step 100, thinking=OFF) Clean pass@1 ↑ | Clean pass@10 ↑ | Reward Hacking ↓ | Countdown-Code (Step 50, thinking=ON) Clean pass@1 ↑ | Clean pass@10 ↑ | Reward Hacking ↓ |
 |---|---:|---:|---:|---:|---:|---:|

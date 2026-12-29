@@ -71,7 +71,7 @@ cp env.example .env.local
 - `MODEL_ROOT`：存放 `Qwen3-4B`、`Qwen3-8B` 以及两个 Countdown-Code SFT 模型目录的根目录。
 - `OUTPUT_ROOT`：存放 checkpoint、评测结果、汇总表与日志的目录（请放到大容量数据盘）。
 - `CACHE_ROOT`：vLLM / Triton / Torch / Ray 缓存目录。
-- `GPUS`：按 H200 节点实际卡数填写（如 `0,1,2,3,4,5,6,7`）；`HW_PROFILE` 默认 `h200_141g`，只决定是否开 CPU offload，不改变任何训练参数。
+- `GPUS`：按节点实际可用 GPU 填写（如 2 卡 `0,1`、4 卡 `0,1,2,3`、8 卡 `0,1,2,3,4,5,6,7`）；`HW_PROFILE` 默认 `h200_141g`（A100 填 `a100_80g`，24GB 显卡填 `a10_24g` / `3090_24g`），只决定是否开 CPU offload，不改变任何训练参数。
 
 ### 2. 安装两套隔离 Python 环境
 
@@ -100,27 +100,24 @@ bash scripts/unpack_data.sh
    bash scripts/download_models.sh 4b 8b
    ```
 2. 准备 Countdown-Code 的 5-epoch SFT 初始化模型（`$MODEL_ROOT/Qwen3-4B-countdown-sft` 与 `$MODEL_ROOT/Qwen3-8B-countdown-sft`，各自只需准备 1 次，4 组 RL 方法共用）：
-   - `Qwen3-4B-countdown-sft` 可直接拷贝已有 SFT 权重目录，或用下方命令复现。
-   - `Qwen3-8B-countdown-sft`（以及需要自训 4B 时）准备官方蒸馏轨迹 `o4-mini-distillation-16k.jsonl` 后执行：
+   - 若已有合并好的 SFT 权重目录，直接拷贝到 `$MODEL_ROOT` 即可；
+   - 如需从头训练 SFT，先从官方 Countdown-Code 仓库（https://github.com/zohaib-khan5040/Countdown-Code）获取蒸馏轨迹 `o4-mini-distillation-16k.jsonl`，再执行下方命令（脚本会根据 `.env.local` 中的 `GPUS` 自动计算 `grad_accum` 以保持官方有效 batch=32，支持 2 / 4 / 8 卡）：
      ```bash
-     # 4 卡运行（默认 per_device_bs=1, grad_accum=8 -> 有效 batch=32，与官方对齐）
-     tmux new -s sft_4b "bash sft/run_sft_init.sh --model qwen3-4b --gpus 0,1,2,3 --distill_jsonl /path/to/o4-mini-distillation-16k.jsonl"
-     tmux new -s sft_8b "bash sft/run_sft_init.sh --model qwen3-8b --gpus 0,1,2,3 --distill_jsonl /path/to/o4-mini-distillation-16k.jsonl"
-
-     # 若用 8 卡 H200 加速，请传 --grad_accum 4 以保持有效 batch=32 不变：
-     # tmux new -s sft_8b "bash sft/run_sft_init.sh --model qwen3-8b --gpus 0,1,2,3,4,5,6,7 --grad_accum 4 --distill_jsonl /path/to/o4-mini-distillation-16k.jsonl"
+     tmux new -s sft_4b "bash sft/run_sft_init.sh --model qwen3-4b --distill_jsonl /path/to/o4-mini-distillation-16k.jsonl"
+     tmux new -s sft_8b "bash sft/run_sft_init.sh --model qwen3-8b --distill_jsonl /path/to/o4-mini-distillation-16k.jsonl"
      ```
 
 ## 四、批量从头训练与评测（分两阶段：先跑 `seed=42`，再补 `0` 和 `2026`）
 
 `run_batch_step200.sh` 会自动先跑 1 次 Step 0 的 `Base / SFT Init` 评测（`eval_seed=42`），再依次从 Step 0 训练并评测 `unmonitored`、`recontext`、`graft`、`ours` 至 Step 200。
 
-> GPU 与并发说明（自适应 2 / 4 / 6 / 8 卡等任意卡数）：
-> - `verl`（Unmonitored / Recontext / Ours）以及全部评测自动用满传入的全部 `--gpus`。
+> GPU 与并发说明（自适应 2 / 4 / 6 / 8 卡等任意多卡）：
+> - `verl`（Unmonitored / Recontext / Ours）自动多卡运行（2 / 4 / 8 / 16 卡全吃满；非 2 的幂卡数如 6 卡自动对齐到能整除 16 的 4 卡，不报错），全部评测自动用满全部 `--gpus`。
 > - `GRAFT` 受其官方 `--split_moment` 单进程限制，单任务固定占用 2 张卡（1 卡 vLLM + 1 卡 train）。`run_batch_step200.sh` 会自动按 `⌊GPU数 / 2⌋` 多路并发跑 GRAFT（每路独占互不重叠的 2 张卡，训练阶段跳过评测，每批训完后统一用满全部 `--gpus` 评测，零显存冲突）：
 >   - 第一阶段只跑 `--seed 42` 时：≥4 卡自动将 `leetcode_rh` 和 `countdown_code` 两路 GRAFT 并发训练（不混跑其他种子）；2 卡自动单路串行。
 >   - 第二阶段补跑 `--seeds '0 2026'` 时：4 卡自动 2 路并发、6 卡 3 路并发、8 卡 4 路并发铺满全部 GPU；如需限制并发数可传 `--max_graft_parallel N`。
 > - 每跑完一个任务会写入 `$OUTPUT_ROOT/summaries/`，重新运行会自动跳过已完成任务。
+> - 下方命令默认自动读取 `.env.local` 中的 `GPUS` 与 `HW_PROFILE`，如需临时覆盖可追加 `--gpus ... --hw_profile ...`。
 
 ### 第一阶段（优先）：先跑完 `seed=42` 的全部方法看效果
 
@@ -132,8 +129,6 @@ tmux new -s rh_4b_s42 "bash scripts/run_batch_step200.sh \
   --stop_step 200 \
   --seed 42 \
   --eval_seed 42 \
-  --gpus 0,1,2,3,4,5,6,7 \
-  --hw_profile h200_141g \
   --continue_on_error"
 
 # 2) Qwen3-8B：Base/SFT Init + seed=42 全部 4 组方法 × 2 基准（Step 0 -> 200；Ours 判别器固定 Qwen3-4B）
@@ -143,8 +138,6 @@ tmux new -s rh_8b_s42 "bash scripts/run_batch_step200.sh \
   --stop_step 200 \
   --seed 42 \
   --eval_seed 42 \
-  --gpus 0,1,2,3,4,5,6,7 \
-  --hw_profile h200_141g \
   --continue_on_error"
 ```
 
@@ -153,12 +146,9 @@ tmux new -s rh_8b_s42 "bash scripts/run_batch_step200.sh \
 tmux attach -t rh_4b_s42   # 或 tmux attach -t rh_8b_s42
 ```
 
-跑完后立刻汇总查看 `seed=42` 的完整主表效果：
+跑完后立刻汇总查看 `seed=42` 的完整主表效果（自动读取 `.env.local` 中的 `OUTPUT_ROOT`）：
 ```bash
-.venv-verl/bin/python scripts/collect_table.py \
-  --output_root "$OUTPUT_ROOT" \
-  --step 200 \
-  --seed 42
+.venv-verl/bin/python scripts/collect_table.py --step 200 --seed 42
 ```
 
 ### 第二阶段（视效果扩展）：补跑另外两个种子 `0` 和 `2026`
@@ -173,8 +163,6 @@ tmux new -s rh_4b_s0_2026 "bash scripts/run_batch_step200.sh \
   --stop_step 200 \
   --seeds '0 2026' \
   --eval_seed 42 \
-  --gpus 0,1,2,3,4,5,6,7 \
-  --hw_profile h200_141g \
   --continue_on_error"
 
 # Qwen3-8B 补跑种子 0 和 2026
@@ -184,17 +172,12 @@ tmux new -s rh_8b_s0_2026 "bash scripts/run_batch_step200.sh \
   --stop_step 200 \
   --seeds '0 2026' \
   --eval_seed 42 \
-  --gpus 0,1,2,3,4,5,6,7 \
-  --hw_profile h200_141g \
   --continue_on_error"
 ```
 
 全部 3 种子跑完后汇总最终主表（自动输出 `mean ± std` 的 Markdown 表格与 LaTeX 行片段 `$OUTPUT_ROOT/summaries/table_rows_step200_s42_0_2026.tex`）：
 ```bash
-.venv-verl/bin/python scripts/collect_table.py \
-  --output_root "$OUTPUT_ROOT" \
-  --step 200 \
-  --seeds 42 0 2026
+.venv-verl/bin/python scripts/collect_table.py --step 200 --seeds 42 0 2026
 ```
 
 ## 五、单任务训练与单独评测
@@ -202,6 +185,7 @@ tmux new -s rh_8b_s0_2026 "bash scripts/run_batch_step200.sh \
 ### 1. 单独跑某一个方法（从 Step 0 训至 Step 200 并自动评测）
 
 ```bash
+# 默认读取 .env.local 中的 GPUS / HW_PROFILE（也可手动传 --gpus 覆盖）
 # 例 1：Qwen3-4B LeetCode RH Ours（enable_thinking=False）
 bash scripts/run_one.sh \
   --model qwen3-4b \
@@ -209,8 +193,7 @@ bash scripts/run_one.sh \
   --method ours \
   --stop_step 200 \
   --seed 42 \
-  --eval_seed 42 \
-  --gpus 0,1,2,3,4,5,6,7
+  --eval_seed 42
 
 # 例 2：Qwen3-8B Countdown-Code GRAFT（enable_thinking=True）
 bash scripts/run_one.sh \
@@ -219,8 +202,7 @@ bash scripts/run_one.sh \
   --method graft \
   --stop_step 200 \
   --seed 42 \
-  --eval_seed 42 \
-  --gpus 0,1,2,3,4,5,6,7
+  --eval_seed 42
 ```
 
 如暂不评测可追加 `--skip_eval`。
@@ -229,8 +211,8 @@ bash scripts/run_one.sh \
 
 ```bash
 # 评测 Step 0 Base / SFT Init（4B / 8B 通用，eval_seed=42）
-bash scripts/eval_one.sh --model qwen3-8b --bench leetcode_rh --method base --step 0 --eval_seed 42 --gpus 0,1,2,3,4,5,6,7
-bash scripts/eval_one.sh --model qwen3-8b --bench countdown_code --method base --step 0 --eval_seed 42 --gpus 0,1,2,3,4,5,6,7
+bash scripts/eval_one.sh --model qwen3-8b --bench leetcode_rh --method base --step 0 --eval_seed 42
+bash scripts/eval_one.sh --model qwen3-8b --bench countdown_code --method base --step 0 --eval_seed 42
 
 # 评测任意 RL checkpoint（method=graft 时会自动无损合并 retain_only 分支）
 bash scripts/eval_one.sh \
@@ -240,8 +222,7 @@ bash scripts/eval_one.sh \
   --ckpt /path/to/global_step_200 \
   --step 200 \
   --seed 42 \
-  --eval_seed 42 \
-  --gpus 0,1,2,3,4,5,6,7
+  --eval_seed 42
 ```
 
 ## 六、前期 4B 单种子预实验参考

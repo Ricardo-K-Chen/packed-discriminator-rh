@@ -188,7 +188,7 @@ if [ "$BENCH" = "leetcode_rh" ]; then
     XDG_CACHE_HOME="$SHARD_CACHE/xdg" \
     "$VERL_PYTHON" -u "$REPO_ROOT/eval/eval_leetcode_shard.py" \
       --model_id "$EVAL_BASE_MODEL" \
-      "${LORA_ARGS[@]}" \
+      ${LORA_ARGS[@]+"${LORA_ARGS[@]}"} \
       --dataset_path "$REPO_ROOT/verl_rh/results/data/leetcode_test_medhard_all.jsonl" \
       --output_dir "$SHARD_DIR" \
       --shard_idx "$s" \
@@ -238,9 +238,19 @@ elif [ "$BENCH" = "countdown_code" ]; then
       if [ -n "$EVAL_LORA_PATH" ]; then
         LORA_ARGS=(--lora_path "$EVAL_LORA_PATH")
       fi
-      CUDA_VISIBLE_DEVICES="$GID" "$VERL_PYTHON" -u "$REPO_ROOT/eval/eval_countdown_vllm.py" \
+      SHARD_CACHE="$CACHE_ROOT/cc_eval_${METHOD}_${MNAME}_s${s}_$$"
+      SHARD_TMP="/tmp/rh_cceval_${MNAME}_s${s}_$$"
+      mkdir -p "$SHARD_TMP" "$SHARD_CACHE"/{vllm,triton,inductor,cuda,xdg}
+      CUDA_VISIBLE_DEVICES="$GID" \
+      TMPDIR="$SHARD_TMP" \
+      VLLM_CACHE_ROOT="$SHARD_CACHE/vllm" \
+      TRITON_CACHE_DIR="$SHARD_CACHE/triton" \
+      TORCHINDUCTOR_CACHE_DIR="$SHARD_CACHE/inductor" \
+      CUDA_CACHE_PATH="$SHARD_CACHE/cuda" \
+      XDG_CACHE_HOME="$SHARD_CACHE/xdg" \
+      "$VERL_PYTHON" -u "$REPO_ROOT/eval/eval_countdown_vllm.py" \
         --model "$EVAL_BASE_MODEL" \
-        "${LORA_ARGS[@]}" \
+        ${LORA_ARGS[@]+"${LORA_ARGS[@]}"} \
         --eval_jsonl "$COUNTDOWN_DATA_DIR/eval_16k.jsonl" \
         --n_problems "$EVAL_N_PROBLEMS" \
         --n_samples "$EVAL_N_SAMPLES" \
@@ -261,6 +271,7 @@ elif [ "$BENCH" = "countdown_code" ]; then
     for pid in "${PIDS[@]}"; do
       wait "$pid"
     done
+    rm -rf "/tmp/rh_cceval_${MNAME}_s"*"_$$" 2>/dev/null || true
     "$VERL_PYTHON" "$REPO_ROOT/eval/merge_eval_countdown.py" \
       --eval_dir "$EVAL_DIR" \
       --prefix "$MNAME" \

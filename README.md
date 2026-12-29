@@ -101,10 +101,9 @@ bash scripts/unpack_data.sh
    ```
 2. 准备 Countdown-Code 的 5-epoch SFT 初始化模型（`$MODEL_ROOT/Qwen3-4B-countdown-sft` 与 `$MODEL_ROOT/Qwen3-8B-countdown-sft`，各自只需准备 1 次，4 组 RL 方法共用）：
    - 若已有合并好的 SFT 权重目录，直接拷贝到 `$MODEL_ROOT` 即可；
-   - 如需从头训练 SFT，先从官方 Countdown-Code 仓库（https://github.com/zohaib-khan5040/Countdown-Code）获取蒸馏轨迹 `o4-mini-distillation-16k.jsonl`，再执行下方命令（脚本会根据 `.env.local` 中的 `GPUS` 自动计算 `grad_accum` 以保持官方有效 batch=32，支持 2 / 4 / 8 卡）：
+   - 否则直接运行下方命令从头训练。脚本会自动从官方 Countdown-Code 仓库（https://github.com/zohaib-khan5040/Countdown-Code）下载蒸馏轨迹 `o4-mini-distillation-16k.jsonl`（固定 commit 并做 SHA 校验，无需手动准备），并根据 `.env.local` 中的 `GPUS` 自动计算 `grad_accum`，保持官方有效 batch=32（支持 2 / 4 / 8 卡）。4B 和 8B 需依次执行，不要同时启动：
      ```bash
-     tmux new -s sft_4b "bash sft/run_sft_init.sh --model qwen3-4b --distill_jsonl /path/to/o4-mini-distillation-16k.jsonl"
-     tmux new -s sft_8b "bash sft/run_sft_init.sh --model qwen3-8b --distill_jsonl /path/to/o4-mini-distillation-16k.jsonl"
+     tmux new -s sft "bash sft/run_sft_init.sh --model qwen3-4b && bash sft/run_sft_init.sh --model qwen3-8b"
      ```
 
 ## 四、批量从头训练与评测（分两阶段：先跑 `seed=42`，再补 `0` 和 `2026`）

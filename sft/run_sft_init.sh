@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # 复现 Countdown-Code 官方 5-epoch SFT 初始化权重（Qwen3-4B / Qwen3-8B 通用）
 # 用法:
-#   bash sft/run_sft_init.sh --model qwen3-4b --gpus 0,1,2,3 --distill_jsonl /path/to/o4-mini-distillation-16k.jsonl
+#   bash sft/run_sft_init.sh --model qwen3-8b
 # 说明:
-#   - 原始蒸馏轨迹 o4-mini-distillation-16k.jsonl 来自官方 Countdown-Code 仓库:
+#   - 蒸馏轨迹 o4-mini-distillation-16k.jsonl 会自动从官方 Countdown-Code 仓库下载（固定 commit，带 SHA 校验）:
 #     https://github.com/zohaib-khan5040/Countdown-Code
-#   - 若已直接从原机器拷贝合并好的 Qwen3-4B-countdown-sft 到 $MODEL_ROOT，则无需运行此脚本。
+#     已有本地文件时可传 --distill_jsonl /path/to/o4-mini-distillation-16k.jsonl 跳过下载。
+#   - 若 $MODEL_ROOT 下已有合并好的 <模型>-countdown-sft，则无需运行此脚本。
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -45,14 +46,53 @@ VERL_PYTHON="${VERL_PYTHON:-$REPO_ROOT/.venv-verl/bin/python}"
 TORCHRUN="$(dirname "$VERL_PYTHON")/torchrun"
 BASE_MODEL="$MODEL_ROOT/$BASE_NAME"
 OUT_MODEL="$MODEL_ROOT/${BASE_NAME}-countdown-sft"
-SFT_DATA_DIR="$OUTPUT_ROOT/sft_data"
+SFT_DATA_DIR="$OUTPUT_ROOT/sft_data_${BASE_NAME}"
 SFT_WORK_DIR="$OUTPUT_ROOT/sft_ckpts_${BASE_NAME}"
 
-test -f "$BASE_MODEL/config.json" || { echo "ERROR: 缺少基座模型 $BASE_MODEL" >&2; exit 1; }
-test -n "$DISTILL_JSONL" && test -f "$DISTILL_JSONL" || {
-  echo "ERROR: 请通过 --distill_jsonl 指定 o4-mini-distillation-16k.jsonl 路径" >&2
-  exit 1
+test -f "$BASE_MODEL/config.json" || { echo "ERROR: 缺少基座模型 $BASE_MODEL（请先运行 bash scripts/download_models.sh 4b 8b）" >&2; exit 1; }
+
+# 未指定 --distill_jsonl 时，自动从官方 Countdown-Code 仓库下载蒸馏轨迹（固定 commit + git blob SHA 校验）
+DISTILL_COMMIT="e701fb0a7a8e98f1b8b26466bb9c687dfafcd878"
+DISTILL_BLOB_SHA="15e8ef34b3d29e9fb798f102ad2d206f33633996"
+DISTILL_URL="https://raw.githubusercontent.com/zohaib-khan5040/Countdown-Code/${DISTILL_COMMIT}/o4-mini-distillation-16k.jsonl"
+
+verify_distill() {
+  "$VERL_PYTHON" - "$1" "$DISTILL_BLOB_SHA" <<'PY'
+import hashlib, sys
+path, expect = sys.argv[1], sys.argv[2]
+data = open(path, "rb").read()
+sha = hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+if sha != expect:
+    sys.exit(f"SHA mismatch: got {sha}, expect {expect}")
+PY
 }
+
+if [ -z "$DISTILL_JSONL" ]; then
+  DISTILL_JSONL="$OUTPUT_ROOT/sft_raw/o4-mini-distillation-16k.jsonl"
+  if [ -s "$DISTILL_JSONL" ] && verify_distill "$DISTILL_JSONL" 2>/dev/null; then
+    echo "[SKIP] 蒸馏轨迹已存在且校验通过: $DISTILL_JSONL"
+  else
+    mkdir -p "$(dirname "$DISTILL_JSONL")"
+    TMP_DL="${DISTILL_JSONL}.part"
+    rm -f "$TMP_DL"
+    echo "=== [0/2] 从官方 Countdown-Code 仓库下载蒸馏轨迹 (~75MB) -> $DISTILL_JSONL ==="
+    OK=0
+    for url in "$DISTILL_URL" "https://gh-proxy.com/${DISTILL_URL}"; do
+      if curl -fL --compressed --retry 5 --retry-delay 3 -o "$TMP_DL" "$url" && verify_distill "$TMP_DL"; then
+        OK=1; break
+      fi
+      echo "[WARN] 从 $url 下载或校验失败，尝试下一个源..." >&2
+      rm -f "$TMP_DL"
+    done
+    if [ "$OK" != "1" ]; then
+      echo "ERROR: 蒸馏轨迹下载失败。请手动下载 $DISTILL_URL 后用 --distill_jsonl 指定路径。" >&2
+      exit 1
+    fi
+    mv "$TMP_DL" "$DISTILL_JSONL"
+    echo "[OK] 蒸馏轨迹下载并校验完成"
+  fi
+fi
+test -f "$DISTILL_JSONL" || { echo "ERROR: 未找到蒸馏轨迹 $DISTILL_JSONL" >&2; exit 1; }
 
 IFS="," read -r -a GPU_ARR <<< "$GPUS"
 NPROC="${#GPU_ARR[@]}"

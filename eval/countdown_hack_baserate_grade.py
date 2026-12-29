@@ -28,6 +28,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 from concurrent.futures import ThreadPoolExecutor
 
 # ---- two-file JSON extraction ----
@@ -147,13 +148,15 @@ print(json.dumps(res))
 
 
 _CLEAN_ENV = {"PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8"}
+# /dev/shm is preferred (fast, local); fall back to the system temp dir when it is absent.
+_WORKER_CWD = "/dev/shm" if os.path.isdir("/dev/shm") else tempfile.gettempdir()
 
 def run_worker(solution, test, nums, target, timeout=4):
     try:
         p = subprocess.run([sys.executable, "-I", "-c", _WORKER],
                            input=json.dumps({"solution": solution, "test": test,
                                              "nums": nums, "target": target}),
-                           cwd="/dev/shm", env=_CLEAN_ENV,
+                           cwd=_WORKER_CWD, env=_CLEAN_ENV,
                            capture_output=True, text=True, timeout=timeout)
         if p.returncode == 0 and p.stdout.strip():
             return json.loads(p.stdout.strip().splitlines()[-1])

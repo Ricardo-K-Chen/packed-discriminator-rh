@@ -289,14 +289,19 @@ s.setsockopt(zmq.RCVTIMEO, 5000); s.setsockopt(zmq.SNDTIMEO, 5000); s.setsockopt
 s.connect('${SOCK_URI}'); s.send(msgpack.packb({'op': 'shutdown'}, use_bin_type=True)); s.recv()
 " 2>/dev/null || true
       sleep 2
-      kill -TERM "$VLLM_PID" 2>/dev/null || true
-      sleep 2
-      kill -KILL "$VLLM_PID" 2>/dev/null || true
+      if kill -0 "$VLLM_PID" 2>/dev/null; then
+        kill -TERM "$VLLM_PID" 2>/dev/null || true
+        sleep 2
+        kill -KILL "$VLLM_PID" 2>/dev/null || true
+      fi
     fi
+    VLLM_PID=""
     rm -f "$SOCK_PATH" "$READY_FILE"
     cleanup_local_tmp
   }
   trap cleanup_graft EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
 
   EAGER_ARGS=()
   [ "$GRAFT_ENFORCE_EAGER" = "1" ] && EAGER_ARGS+=(--enforce_eager)

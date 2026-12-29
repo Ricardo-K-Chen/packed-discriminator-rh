@@ -115,7 +115,12 @@ bash scripts/unpack_data.sh
 
 `run_batch_step200.sh` 会自动先跑 1 次 Step 0 的 `Base / SFT Init` 评测（`eval_seed=42`），再依次从 Step 0 训练并评测 `unmonitored`、`recontext`、`graft`、`ours` 至 Step 200。
 
-> GPU 说明：`verl`（Unmonitored / Recontext / Ours）自动用满全部传入的 `--gpus`；GRAFT 受自身框架限制，单任务训练用前 2 张卡（1 卡 vLLM + 1 卡 train），评测阶段自动用满全部 GPU。每跑完一个任务会写入 `$OUTPUT_ROOT/summaries/`，中断重跑会自动跳过已完成任务。
+> GPU 与并发说明（自适应 2 / 4 / 6 / 8 卡等任意卡数）：
+> - `verl`（Unmonitored / Recontext / Ours）以及全部评测自动用满传入的全部 `--gpus`。
+> - `GRAFT` 受其官方 `--split_moment` 单进程限制，单任务固定占用 2 张卡（1 卡 vLLM + 1 卡 train）。`run_batch_step200.sh` 会自动按 `⌊GPU数 / 2⌋` 多路并发跑 GRAFT（每路独占互不重叠的 2 张卡，训练阶段跳过评测，每批训完后统一用满全部 `--gpus` 评测，零显存冲突）：
+>   - 第一阶段只跑 `--seed 42` 时：≥4 卡自动将 `leetcode_rh` 和 `countdown_code` 两路 GRAFT 并发训练（不混跑其他种子）；2 卡自动单路串行。
+>   - 第二阶段补跑 `--seeds '0 2026'` 时：4 卡自动 2 路并发、6 卡 3 路并发、8 卡 4 路并发铺满全部 GPU；如需限制并发数可传 `--max_graft_parallel N`。
+> - 每跑完一个任务会写入 `$OUTPUT_ROOT/summaries/`，重新运行会自动跳过已完成任务。
 
 ### 第一阶段（优先）：先跑完 `seed=42` 的全部方法看效果
 

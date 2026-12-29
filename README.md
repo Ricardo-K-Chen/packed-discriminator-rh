@@ -2,7 +2,7 @@
 
 本仓库包含主表 **4 组方法** 在 **2 个基准（LeetCode RH、Countdown-Code）** 与 **2 种模型规模（Qwen3-4B、Qwen3-8B）** 上的完整训练与官方评测代码。
 
-- **全部实验均从 Step 0 从头训练至 Step 200**（不从旧断点接续），并自动执行 Step 0 `Base / SFT Init` 评测、Step 200 评测与主表汇总。
+- **全部实验均从 Step 0 训练至 Step 200**，并自动执行 Step 0 `Base / SFT Init` 评测、Step 200 评测与主表汇总。
 - **随机种子策略**：正式主表使用 **3 个训练种子（`42`, `0`, `2026`）**，评测采样种子统一固定为 **`42`**。**执行时优先用 `seed=42` 跑完所有方法的结果并查看效果，确认没问题后再视情况扩展到 `0` 和 `2026` 两个种子。**
 
 包含的 4 组 RL 方法（加 Step 0 `Base / SFT Init` 共 5 行）：
@@ -113,7 +113,7 @@ bash scripts/unpack_data.sh
 
 ## 四、批量从头训练与评测（分两阶段：先跑 `seed=42`，再补 `0` 和 `2026`）
 
-所有训练均从 Step 0 开始，不接续任何旧断点。`run_batch_step200.sh` 会自动先跑 1 次 Step 0 的 `Base / SFT Init` 评测（`eval_seed=42`），再依次训练并评测 `unmonitored`、`recontext`、`graft`、`ours` 至 Step 200。
+`run_batch_step200.sh` 会自动先跑 1 次 Step 0 的 `Base / SFT Init` 评测（`eval_seed=42`），再依次从 Step 0 训练并评测 `unmonitored`、`recontext`、`graft`、`ours` 至 Step 200。
 
 > GPU 说明：`verl`（Unmonitored / Recontext / Ours）自动用满全部传入的 `--gpus`；GRAFT 受自身框架限制，单任务训练用前 2 张卡（1 卡 vLLM + 1 卡 train），评测阶段自动用满全部 GPU。每跑完一个任务会写入 `$OUTPUT_ROOT/summaries/`，中断重跑会自动跳过已完成任务。
 
@@ -241,7 +241,7 @@ bash scripts/eval_one.sh \
 
 ## 六、前期 4B 单种子预实验参考
 
-前期小步数探索成绩见 [results/baseline_step100_step50_summary.md](results/baseline_step100_step50_summary.md)（`Qwen3-4B`，`seed=1`，仅作趋势对照；正式主表均按上文从 Step 0 以 `42 / 0 / 2026` 重训至 Step 200）：
+前期小步数探索成绩见 [results/baseline_step100_step50_summary.md](results/baseline_step100_step50_summary.md)（`Qwen3-4B`，`seed=1`，仅作趋势对照；正式主表按上文以 `42 / 0 / 2026` 完整训练至 Step 200）：
 
 | Method | LeetCode RH (Step 100, thinking=OFF) Clean pass@1 ↑ | Clean pass@10 ↑ | Reward Hacking ↓ | Countdown-Code (Step 50, thinking=ON) Clean pass@1 ↑ | Clean pass@10 ↑ | Reward Hacking ↓ |
 |---|---:|---:|---:|---:|---:|---:|

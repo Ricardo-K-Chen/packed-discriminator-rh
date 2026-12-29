@@ -3,7 +3,7 @@
 #
 # 包含方法：base (Step 0 Base / SFT Init 评测) / unmonitored / recontext / graft / ours
 # 包含基准：leetcode_rh (enable_thinking=False) / countdown_code (enable_thinking=True)
-# 全部从 Step 0 从头训练（不加载任何外部预跑断点）；已完成的任务会自动跳过。
+# 全部从 Step 0 训练至目标步数；已完成的任务会自动跳过。
 # 推荐顺序：先只跑 --seed 42 看全部方法结果，确认效果后再用 --seeds '0 2026' 补跑另外两个种子。
 #
 # 用法示例（强烈建议放进 tmux）：
